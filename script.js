@@ -2365,6 +2365,13 @@ function sortStats(type, key) {
 function renderStatsPage() {
     const statsContainer = document.querySelector('#stats-page .card');
     if (!statsContainer) return;
+
+    // 🌟 再描画前の横スクロール位置を記憶しておく
+    const prevBattingContainer = document.getElementById('batting-stats-table-container');
+    const prevPitchingContainer = document.getElementById('pitching-stats-table-container');
+    const savedBattingScrollLeft = prevBattingContainer ? prevBattingContainer.scrollLeft : 0;
+    const savedPitchingScrollLeft = prevPitchingContainer ? prevPitchingContainer.scrollLeft : 0;
+
     const finishedGames = games.filter(g => g.isFinished);
     const years = [...new Set(finishedGames.map(g => g.date.substring(0, 4)))].sort((a, b) => b - a);
 
@@ -2568,7 +2575,7 @@ function renderStatsPage() {
     let html = filterHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
     html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
     html += `
-        <div class="table-container">
+        <div id="batting-stats-table-container" class="table-container">
             <table>
                 <thead>
                     <tr>${battingCols.map(c => renderSortableTh("batting", c.key, c.label, c.extraClass || "")).join('')}</tr>
@@ -2589,7 +2596,7 @@ function renderStatsPage() {
     } else {
         html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
         html += `
-            <div class="table-container">
+            <div id="pitching-stats-table-container" class="table-container">
                 <table>
                     <thead>
                         <tr>${pitchingCols.map(c => renderSortableTh("pitching", c.key, c.label, c.extraClass || "")).join('')}</tr>
@@ -2605,6 +2612,13 @@ function renderStatsPage() {
         `;
     }
     statsContainer.innerHTML = html;
+
+    // 🌟 記憶しておいた横スクロール位置を復元する
+    const newBattingContainer = document.getElementById('batting-stats-table-container');
+    if (newBattingContainer) newBattingContainer.scrollLeft = savedBattingScrollLeft;
+
+    const newPitchingContainer = document.getElementById('pitching-stats-table-container');
+    if (newPitchingContainer) newPitchingContainer.scrollLeft = savedPitchingScrollLeft;
 }
 
 function closeModal() {
