@@ -50,6 +50,9 @@ let currentGameForScore = null;
 let tempLineup = []; 
 let currentAtBatColumns = 5; 
 let currentStatsYear = "all"; 
+// 🌟 成績テーブルの並び替え状態（初期値は打率順・防御率順）
+let battingSort = { key: "avg", dir: "desc" };
+let pitchingSort = { key: "era", dir: "asc" };
 let currentRecordYear = "all";
 let currentGameYear = "all"; 
 let tempParticipants = [];
@@ -2259,6 +2262,7 @@ function showHelpModal(pageId) {
                 <div class="help-content-modal">
                     <p>・「終了済」になった試合のデータから、<strong>個人の打撃成績と投手成績を自動で計算</strong>して表示します。</p>
                     <p>・「表示年」のプルダウンで年ごとの成績に絞り込めます。</p>
+                    <p>・表の項目名（打率・本塁打・奪三振など）をタップすると、その項目の成績が良い順に並び替えできます。</p>
                     <p>・投手の「防御率」は、試合全体の失点ではなく、投手成績で入力した<strong>「自責点」</strong>をもとに計算されます。</p>
                 </div>`
         }
@@ -2311,6 +2315,53 @@ function changeStatsYear(year) {
     renderStatsPage();
 }
 
+// 🌟 各項目の「成績が良い順（デフォルト方向）」の定義
+const battingDefaultSortDir = {
+    number: "asc",
+    name: "asc",
+    avg: "desc",
+    games: "desc",
+    pa: "desc",
+    ab: "desc",
+    hits: "desc",
+    hr: "desc",
+    rbi: "desc",
+    runs: "desc",
+    sb: "desc",
+    bb: "desc",
+    so: "asc" // 三振は少ないほど好成績
+};
+
+const pitchingDefaultSortDir = {
+    number: "asc",
+    name: "asc",
+    era: "asc",  // 防御率は低いほど好成績
+    games: "desc",
+    outs: "desc",
+    hits: "asc", // 被安打は少ないほど好成績
+    er: "asc",   // 自責点は少ないほど好成績
+    so: "desc",
+    bb: "asc"    // 四死球は少ないほど好成績
+};
+
+// 🌟 見出しタップ時に並び替えを切り替える関数
+function sortStats(type, key) {
+    if (type === "batting") {
+        if (battingSort.key === key) {
+            battingSort.dir = battingSort.dir === "desc" ? "asc" : "desc";
+        } else {
+            battingSort = { key: key, dir: battingDefaultSortDir[key] || "desc" };
+        }
+    } else if (type === "pitching") {
+        if (pitchingSort.key === key) {
+            pitchingSort.dir = pitchingSort.dir === "desc" ? "asc" : "desc";
+        } else {
+            pitchingSort = { key: key, dir: pitchingDefaultSortDir[key] || "desc" };
+        }
+    }
+    renderStatsPage();
+}
+
 function renderStatsPage() {
     const statsContainer = document.querySelector('#stats-page .card');
     if (!statsContainer) return;
@@ -2318,7 +2369,6 @@ function renderStatsPage() {
     const years = [...new Set(finishedGames.map(g => g.date.substring(0, 4)))].sort((a, b) => b - a);
 
     let yearOptionsHtml = `<option value="all" ${currentStatsYear === 'all' ? 'selected' : ''}>通算</option>`;
-    
     years.forEach(y => { yearOptionsHtml += `<option value="${y}" ${currentStatsYear === String(y) ? 'selected' : ''}>${y}年</option>`; });
 
     const filterHtml = `
@@ -2332,8 +2382,18 @@ function renderStatsPage() {
     const playerStats = {};
     const pitcherStats = {};
     players.forEach(p => {
-        playerStats[p.id] = { name: p.name, number: p.number === "無" ? "-" : p.number, games: 0, pa: 0, ab: 0, hits: 0, hr: 0, rbi: 0, runs: 0, sb: 0, bb: 0, so: 0 };
-        pitcherStats[p.id] = { name: p.name, number: p.number === "無" ? "-" : p.number, games: 0, outs: 0, hits: 0, er: 0, so: 0, bb: 0 };
+        playerStats[p.id] = {
+            name: p.name,
+            furigana: p.furigana || p.name,
+            number: p.number === "無" ? "-" : p.number,
+            games: 0, pa: 0, ab: 0, hits: 0, hr: 0, rbi: 0, runs: 0, sb: 0, bb: 0, so: 0
+        };
+        pitcherStats[p.id] = {
+            name: p.name,
+            furigana: p.furigana || p.name,
+            number: p.number === "無" ? "-" : p.number,
+            games: 0, outs: 0, hits: 0, er: 0, so: 0, bb: 0
+        };
     });
 
     targetGames.forEach(g => {
@@ -2381,7 +2441,11 @@ function renderStatsPage() {
         if (s.ab > 0) {
             let avgNum = s.hits / s.ab;
             s.avg = avgNum === 1 ? "1.000" : avgNum.toFixed(3).replace(/^0\./, '.'); 
-        } else s.avg = ".000";
+            s.avgNum = avgNum;
+        } else {
+            s.avg = ".000";
+            s.avgNum = -1; // 打数0の選手は打率順で末尾に配置
+        }
         return s;
     });
 
@@ -2390,6 +2454,7 @@ function renderStatsPage() {
         let innRem = s.outs % 3;
         s.ipDisplay = innRem > 0 ? `${innFull} ${innRem}/3` : `${innFull}`;
         s.era = s.outs > 0 ? ((s.er * 7 * 3) / s.outs).toFixed(2) : "-";
+        s.eraNum = s.outs > 0 ? (s.er * 7 * 3) / s.outs : null;
         return s;
     });
 
@@ -2401,22 +2466,119 @@ function renderStatsPage() {
         pStatsArray = pStatsArray.filter(s => s.outs > 0 || s.games > 0);
     }
 
-    bStatsArray.sort((a, b) => { const avgA = parseFloat(a.avg) || 0; const avgB = parseFloat(b.avg) || 0; return avgB !== avgA ? avgB - avgA : b.pa - a.pa; });
-    pStatsArray.sort((a, b) => { const eraA = a.era === "-" ? 999 : parseFloat(a.era); const eraB = b.era === "-" ? 999 : parseFloat(b.era); return eraA - eraB; });
+    // 🌟 打撃成績の動的ソート
+    bStatsArray.sort((a, b) => {
+        const key = battingSort.key;
+        const mult = battingSort.dir === "asc" ? 1 : -1;
+        let diff = 0;
+
+        if (key === "number") {
+            const aEmpty = a.number === "-";
+            const bEmpty = b.number === "-";
+            if (aEmpty && bEmpty) diff = 0;
+            else if (aEmpty) return 1; // 背番なしは常に下
+            else if (bEmpty) return -1;
+            else diff = (parseFloat(a.number) - parseFloat(b.number)) * mult;
+        } else if (key === "name") {
+            diff = a.furigana.localeCompare(b.furigana, "ja") * mult;
+        } else if (key === "avg") {
+            if (a.avgNum === -1 && b.avgNum === -1) diff = 0;
+            else if (a.avgNum === -1) return 1; // 打数0は常に下
+            else if (b.avgNum === -1) return -1;
+            else diff = (a.avgNum - b.avgNum) * mult;
+        } else {
+            diff = ((a[key] || 0) - (b[key] || 0)) * mult;
+        }
+
+        // 同値の場合は打率が高い順 → 打席が多い順で並べる
+        if (diff !== 0) return diff;
+        if (b.avgNum !== a.avgNum) return b.avgNum - a.avgNum;
+        return b.pa - a.pa;
+    });
+
+    // 🌟 投手成績の動的ソート
+    pStatsArray.sort((a, b) => {
+        const key = pitchingSort.key;
+        const mult = pitchingSort.dir === "asc" ? 1 : -1;
+        let diff = 0;
+
+        if (key === "number") {
+            const aEmpty = a.number === "-";
+            const bEmpty = b.number === "-";
+            if (aEmpty && bEmpty) diff = 0;
+            else if (aEmpty) return 1; // 背番なしは常に下
+            else if (bEmpty) return -1;
+            else diff = (parseFloat(a.number) - parseFloat(b.number)) * mult;
+        } else if (key === "name") {
+            diff = a.furigana.localeCompare(b.furigana, "ja") * mult;
+        } else if (key === "era") {
+            if (a.eraNum === null && b.eraNum === null) diff = 0;
+            else if (a.eraNum === null) return 1; // 投球回0は常に下
+            else if (b.eraNum === null) return -1;
+            else diff = (a.eraNum - b.eraNum) * mult;
+        } else {
+            diff = ((a[key] || 0) - (b[key] || 0)) * mult;
+        }
+
+        // 同値の場合は防御率が低い順 → 投球回が多い順で並べる
+        if (diff !== 0) return diff;
+        const eraA = a.eraNum === null ? 999 : a.eraNum;
+        const eraB = b.eraNum === null ? 999 : b.eraNum;
+        if (eraA !== eraB) return eraA - eraB;
+        return b.outs - a.outs;
+    });
+
+    // ソート可能な見出しセルを生成するヘルパー
+    const renderSortableTh = (type, key, label, extraClass = "") => {
+        const currentSort = type === "batting" ? battingSort : pitchingSort;
+        const isActive = currentSort.key === key;
+        const activeClass = isActive ? "active-sort" : "";
+        const arrow = isActive ? (currentSort.dir === "desc" ? "▼" : "▲") : "⇅";
+        return `<th class="sortable-th ${activeClass} ${extraClass}" onclick="sortStats('${type}', '${key}')">${label}<span class="sort-indicator">${arrow}</span></th>`;
+    };
+
+    const battingCols = [
+        { key: "number", label: "背番" },
+        { key: "name", label: "氏名", extraClass: "th-left" },
+        { key: "avg", label: "打率" },
+        { key: "games", label: "試合" },
+        { key: "pa", label: "打席" },
+        { key: "ab", label: "打数" },
+        { key: "hits", label: "安打" },
+        { key: "hr", label: "本塁打" },
+        { key: "rbi", label: "打点" },
+        { key: "runs", label: "得点" },
+        { key: "sb", label: "盗塁" },
+        { key: "bb", label: "四死球" },
+        { key: "so", label: "三振" }
+    ];
+
+    const pitchingCols = [
+        { key: "number", label: "背番" },
+        { key: "name", label: "氏名", extraClass: "th-left" },
+        { key: "era", label: "防御率" },
+        { key: "games", label: "登板" },
+        { key: "outs", label: "投球回" },
+        { key: "hits", label: "被安打" },
+        { key: "er", label: "自責点" },
+        { key: "so", label: "奪三振" },
+        { key: "bb", label: "四死球" }
+    ];
 
     let html = filterHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
+    html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
     html += `
         <div class="table-container">
             <table>
                 <thead>
-                    <tr><th>背番</th><th class="th-left">氏名</th><th>打率</th><th>試合</th><th>打席</th><th>打数</th><th>安打</th><th>本塁打</th><th>打点</th><th>得点</th><th>盗塁</th><th>四死球</th><th>三振</th></tr>
+                    <tr>${battingCols.map(c => renderSortableTh("batting", c.key, c.label, c.extraClass || "")).join('')}</tr>
                 </thead>
                 <tbody>
                 ${bStatsArray.map(s => {
-                        const safeName = escapeHTML(s.name);
-                        return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td></tr>`;
-                    }).join('')}
-                    </tbody>
+                    const safeName = escapeHTML(s.name);
+                    return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td></tr>`;
+                }).join('')}
+                </tbody>
             </table>
         </div>
     `;
@@ -2425,14 +2587,17 @@ function renderStatsPage() {
     if (pStatsArray.length === 0) {
         html += `<p class="empty-text">投手記録がありません。</p>`;
     } else {
+        html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
         html += `
             <div class="table-container">
                 <table>
-                    <thead><tr><th>背番</th><th class="th-left">氏名</th><th>防御率</th><th>登板</th><th>投球回</th><th>被安打</th><th>自責点</th><th>奪三振</th><th>四死球</th></tr></thead>
+                    <thead>
+                        <tr>${pitchingCols.map(c => renderSortableTh("pitching", c.key, c.label, c.extraClass || "")).join('')}</tr>
+                    </thead>
                     <tbody>
                         ${pStatsArray.map(s => {
                             const safeName = escapeHTML(s.name);
-                            return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-blue">${s.era}</td><td>${s.games}</td><td>${s.ipDisplay}</td><td>${s.hits}</td><td>${s.er}</td><td>${s.so}</td><td>${s.bb}</td></tr>`
+                            return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-blue">${s.era}</td><td>${s.games}</td><td>${s.ipDisplay}</td><td>${s.hits}</td><td>${s.er}</td><td>${s.so}</td><td>${s.bb}</td></tr>`;
                         }).join('')}
                     </tbody>
                 </table>
