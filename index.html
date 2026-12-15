@@ -8,17 +8,17 @@
     <link rel="apple-touch-icon" href="icon.png?v=1">
 </head>
 <body>
-    <!-- 🌟 追加：確認が終わるまで表示しておくローディング画面 -->
-<div id="loading-screen" class="app-screen active">
-    <div class="loading-wrapper">
-        <div class="loading-icon">⚾️</div>
-        <div class="loading-text">Loading...</div>
+    <!-- ローディング画面 -->
+    <div id="loading-screen" class="app-screen active">
+        <div class="loading-wrapper">
+            <div class="loading-icon">⚾️</div>
+            <div class="loading-text">Loading...</div>
+        </div>
     </div>
-</div>
 
-    <!-- 変更したログイン画面 -->
+    <!-- ログイン・新規登録画面 -->
     <div id="login-screen" class="app-screen">
-    <div class="login-wrapper">
+        <div class="login-wrapper">
             <h2>⚾️野球スコア管理 <span class="help-trigger" onclick="showHelpModal('login')">❓使い方</span></h2>
             
             <div id="login-form-container" class="card mt-20">
@@ -35,7 +35,9 @@
                 <hr class="modal-hr">
                 
                 <p class="help-text mb-10">はじめての方はこちら</p>
-                <button class="btn-small-action btn-small-orange w-100 p-10" onclick="showRegisterForm()">新規アカウント登録</button>
+                <button class="btn-small-action btn-small-orange w-100 p-10 mb-10" onclick="showRegisterForm()">新規アカウント登録</button>
+                <button class="btn-small-action btn-small-blue w-100 p-10" onclick="startTrialMode()">🔰 ログインせずにお試し（体験版）</button>
+                <p class="help-text-small mt-5">※登録なしでチュートリアル＋自チーム（3試合集計まで）を体験できます。</p>
                 
                 <div class="mt-15-center">
                     <button onclick="resetPassword()" class="btn-reset-password">パスワードを忘れた場合</button>
@@ -63,11 +65,25 @@
         </div>
     </div>
 
+    <!-- マイページ画面 -->
     <div id="mypage-screen" class="app-screen">
         <div class="mypage-wrapper">
             <div class="list-header">
-                <h2>マイページ</h2>
-                <button class="btn-edit-mode" onclick="logout()">ログアウト</button>
+                <h2 id="mypage-title">マイページ</h2>
+                <button id="mypage-auth-btn" class="btn-edit-mode" onclick="logout()">ログアウト</button>
+            </div>
+
+            <!-- 体験版モード時の案内バナー -->
+            <div id="mypage-trial-banner" class="trial-notice-box hidden">
+                <p class="trial-notice-title">🔰 体験版モード（端末内の一時保存）</p>
+                <p class="help-text-small mb-10">
+                    自チーム1つ（累計3試合の成績集計まで）とチュートリアルをお試しできます。<br>
+                    ※ブラウザの一時領域に保存されるため、7日以上アクセスがない場合やキャッシュ削除で消えることがあります。データの保護・メンバー共有には無料アカウント登録がおすすめです（登録時に自チームを引き継げます）。
+                </p>
+                <div class="flex-gap-8">
+                    <button class="btn-small-action btn-small-orange flex-1 p-10" onclick="goToLoginFromTrial(true)">無料アカウント登録へ</button>
+                    <button class="btn-small-action btn-small-blue flex-1 p-10" onclick="goToLoginFromTrial(false)">ログインへ</button>
+                </div>
             </div>
             
             <h3 class="mt-20 mb-10">所属チーム一覧</h3>
@@ -75,33 +91,37 @@
                 <p class="empty-message">読み込み中...</p>
             </div>
 
-            <button class="btn-add w-100 mt-20 p-10" onclick="showCreateTeamModal()">＋ 新しいチームを作成する</button>
+            <button id="btn-create-team" class="btn-add w-100 mt-20 p-10" onclick="showCreateTeamModal()">＋ 新しいチームを作成する</button>
             
             <button id="btn-create-test-team" class="btn-save w-100 mt-10 p-10 bg-orange" onclick="createTestTeam()">🔰 テストチーム作成<br>（チュートリアル）</button>
 
-            <hr class="dashed-hr">
-            <h3 class="mb-10">既存のチームに参加する</h3>
-            <p class="help-text mb-10">監督から共有された「招待ID」を入力してください。</p>
-            <div class="flex-gap-8">
-                <input type="text" id="join-team-id" class="input-box" placeholder="招待IDを入力">
-                <button class="btn-join" onclick="joinTeam()">参加</button>
-            </div>
-
-            <div class="edit-name-wrapper">
-                <label class="edit-name-label">あなたの表示名（ニックネーム）:</label>
-                <div class="flex-gap-8 mt-5">
-                    <input type="text" id="edit-username-input" class="input-box" placeholder="表示名（未設定）">
-                    <button class="btn-update-name" onclick="updateUserName()">変更</button>
+            <!-- ログイン時のみ表示するアカウント機能 -->
+            <div id="mypage-account-section">
+                <hr class="dashed-hr">
+                <h3 class="mb-10">既存のチームに参加する</h3>
+                <p class="help-text mb-10">監督から共有された「招待ID」を入力してください。</p>
+                <div class="flex-gap-8">
+                    <input type="text" id="join-team-id" class="input-box" placeholder="招待IDを入力">
+                    <button class="btn-join" onclick="joinTeam()">参加</button>
                 </div>
-                <p class="help-text-small mt-5">※チームのメンバー管理画面には、ここで設定した名前が表示されます。</p>
-            </div>
 
-            <div class="delete-wrapper">
-                <button class="btn-delete-account" onclick="deleteAccount()">アカウントを完全に削除する（退会）</button>
+                <div class="edit-name-wrapper">
+                    <label class="edit-name-label">あなたの表示名（ニックネーム）:</label>
+                    <div class="flex-gap-8 mt-5">
+                        <input type="text" id="edit-username-input" class="input-box" placeholder="表示名（未設定）">
+                        <button class="btn-update-name" onclick="updateUserName()">変更</button>
+                    </div>
+                    <p class="help-text-small mt-5">※チームのメンバー管理画面には、ここで設定した名前が表示されます。</p>
+                </div>
+
+                <div class="delete-wrapper">
+                    <button class="btn-delete-account" onclick="deleteAccount()">アカウントを完全に削除する（退会）</button>
+                </div>
             </div>
         </div>
     </div>
 
+    <!-- メインアプリ画面 -->
     <div id="main-app-screen" class="app-screen">
         
         <header class="app-header">
@@ -118,12 +138,18 @@
         </nav>
 
         <main>
+            <!-- 体験版の自チーム閲覧時バナー -->
+            <div id="app-trial-banner" class="trial-status-bar hidden">
+                <div id="app-trial-status-text" class="trial-status-text">体験版（端末内保存）</div>
+                <button class="btn-small-action btn-small-orange" onclick="goToLoginFromTrial(true)">無料登録で引継ぐ</button>
+            </div>
+
             <section id="team-page" class="content-section active">
                 <h2>チーム情報 <span class="help-trigger" onclick="showHelpModal('team')">❓使い方</span></h2>
                 
-                <!-- 🌟 追加：お試し版専用の権限シミュレーター（初期はhiddenで非表示） -->
+                <!-- チュートリアル専用の権限シミュレーター -->
                 <div id="local-role-simulator" class="card danger-border mb-15 hidden">
-                    <h3 class="mb-10" style="color: var(--danger-color);">🔧 権限シミュレーター</h3>
+                    <h3 class="mb-10 text-danger">🔧 権限シミュレーター</h3>
                     <p class="help-text mb-10">テストチーム内でのあなたの権限を変更し、他メンバーからの見え方をテストできます。</p>
                     <div class="flex-gap-8">
                         <button class="btn-small-action bg-danger flex-1" onclick="changeLocalRole('GM')">GM</button>
@@ -166,7 +192,7 @@
                     <h3>チーム招待ID</h3>
                     <p class="help-text mb-10">新しくメンバーを招待する際はこのIDを共有してください。</p>
                     <div id="team-id-display" class="team-id-box">
-                        </div>
+                    </div>
                 </div>
 
             </section>
@@ -174,7 +200,6 @@
             <section id="game-page" class="content-section">
                 <div class="mb-15">
                     <h2 class="mb-10">試合管理 <span class="help-trigger" onclick="showHelpModal('game')">❓使い方</span></h2>
-                    <!-- 🌟 編集ボタンを消して、新規登録を全幅ボタンに変更 -->
                     <button class="btn-add w-100 admin-only p-10" onclick="showAddGameModal()">＋ 新規試合登録</button>
                 </div>
 
@@ -202,7 +227,7 @@
 
     <div id="modal-overlay" onclick="closeModal()">
         <div class="modal-content" onclick="event.stopPropagation()">
-            <span class="close-btn" onclick="closeModal()">&times;</span>
+            <span class="close-btn" onclick="closeModal()">×</span>
             <h2 id="modal-title">タイトル</h2>
             <hr>
             <div id="modal-body"></div>
