@@ -1291,8 +1291,8 @@ input[list]::-webkit-calendar-picker-indicator {
     margin-top: 15px;
 }
 
-/* スマホでのダブルタップ拡大防止 */
-button, input, select, textarea, .atbat-cell, .game-accordion-header {
+/* 🌟 スマホでのダブルタップ拡大（ズーム）を防ぎ、タップの反応速度を上げる */
+button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-th {
     touch-action: manipulation;
 }
 
@@ -1359,4 +1359,58 @@ button, input, select, textarea, .atbat-cell, .game-accordion-header {
     font-weight: bold;
     color: var(--danger-color);
     margin: 0 0 6px 0;
+}
+
+/* 🌟 成績テーブルの並び替え（ソート）用スタイル */
+.stats-sort-hint {
+    font-size: 0.75rem;
+    color: #666;
+    margin: -5px 0 8px 0;
+}
+.sortable-th {
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.2s, color 0.2s;
+}
+.sortable-th:active {
+    background-color: #c8e6c9;
+}
+.sortable-th.active-sort {
+    background-color: var(--grass-green);
+    color: #ffffff;
+}
+.sort-indicator {
+    font-size: 0.7rem;
+    margin-left: 3px;
+    opacity: 0.45;
+}
+.sortable-th.active-sort .sort-indicator {
+    opacity: 1;
+}
+
+/* 🌟 成績テーブル：横スクロール時に「氏名」列を左端に固定 */
+#stats-page .table-container table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+#stats-page .table-container th:nth-child(2),
+#stats-page .table-container td:nth-child(2) {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    box-shadow: 2px 0 4px rgba(0, 0, 0, 0.08);
+}
+
+#stats-page .table-container th:nth-child(2) {
+    z-index: 3;
+    background-color: var(--light-grass);
+}
+
+#stats-page .table-container th:nth-child(2).active-sort {
+    background-color: var(--grass-green);
+}
+
+#stats-page .table-container td:nth-child(2) {
+    background-color: #ffffff;
 }
