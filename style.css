@@ -10,6 +10,7 @@
     --edit-color: #ffa000;      /* 編集ボタン */
     --score-blue: #1976d2;      /* スコア入力ボタン */
     --text-main: #333333;
+    --border-color: #e0e0e0;
 }
 
 /**
@@ -101,6 +102,10 @@ h2 {
     border-radius: 12px;
     margin-bottom: 20px;
     box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+}
+
+.danger-border {
+    border: 2px solid var(--danger-color);
 }
 
 .list-header {
@@ -602,6 +607,30 @@ th {
     box-shadow: 0 4px 8px rgba(0,0,0,0.1);
 }
 
+.team-select-btn-trial {
+    border-color: var(--score-blue);
+    color: var(--score-blue);
+}
+
+.team-select-btn-trial:hover {
+    background: #e3f2fd;
+}
+
+.team-select-btn-test {
+    border-color: #ff9800;
+    color: #ff9800;
+}
+
+.team-select-btn-test:hover {
+    background: #fff3e0;
+}
+
+.test-team-divider {
+    border-top: 2px dashed #ccc;
+    margin-top: 15px;
+    padding-top: 15px;
+}
+
 .admin-badge {
     background: var(--edit-color);
     color: white;
@@ -625,11 +654,12 @@ th {
 }
 
 /**
- * 🌟 新規追加：インラインスタイルからの移管クラス
+ * ユーティリティ＆レイアウトクラス
  */
 .hidden { display: none !important; }
 .w-100 { width: 100% !important; }
 .flex-1 { flex: 1 !important; }
+.flex-2 { flex: 2 !important; }
 .mt-5 { margin-top: 5px !important; }
 .mt-10 { margin-top: 10px !important; }
 .mt-15 { margin-top: 15px !important; }
@@ -639,13 +669,15 @@ th {
 .mb-10 { margin-bottom: 10px !important; }
 .mb-15 { margin-bottom: 15px !important; }
 .p-10 { padding: 10px !important; }
+.text-center { text-align: center !important; }
+.text-danger { color: var(--danger-color) !important; }
 
 .login-wrapper, .mypage-wrapper { padding: 20px; text-align: center; }
 .mypage-wrapper { text-align: left; }
 .dashed-hr { margin: 30px 0; border: none; border-top: 1px dashed #ccc; }
 .help-text { font-size: 0.8rem; color: #666; margin: 0; }
 .help-text-small { font-size: 0.75rem; color: #666; margin: 0; }
-.flex-gap-8 { display: flex; gap: 8px; align-items: center;}
+.flex-gap-8 { display: flex; gap: 8px; align-items: center; }
 .input-box { flex: 1; padding: 10px; font-size: 1rem; border: 1px solid #ddd; border-radius: 8px; }
 
 .btn-join, .btn-update-name { border: none; border-radius: 8px; color: white; font-weight: bold; padding: 0 20px; height: 100%; min-height: 40px; cursor: pointer; }
@@ -658,7 +690,7 @@ th {
 .edit-name-wrapper { margin-top: 30px; padding-top: 20px; border-top: 1px dashed #ccc; text-align: left; }
 .edit-name-label { font-size: 0.85rem; font-weight: bold; color: var(--grass-green); }
 
-/* 🌟 ヘッダー関連のスタイル */
+/* ヘッダー関連 */
 .app-header { 
     display: flex; 
     flex-direction: column; 
@@ -700,7 +732,6 @@ th {
     box-shadow: 0 2px 4px rgba(0,0,0,0.2);
 }
 
-/* 🌟 ボタン中央配置の修正 */
 .btn-manage-members { 
     background: #e65100; 
     color: white; 
@@ -722,10 +753,10 @@ th {
 .btn-small-orange { background: #ff9800; }
 .btn-small-purple { background: #673ab7; }
 .btn-small-gray { background: #999; }
-.btn-import-label { background: #ff9800; text-align: center; cursor: pointer; padding: 10px; font-size: 0.9rem; border-radius: 8px; color: white; font-weight: bold; display: inline-block; box-sizing: border-box;}
+.btn-import-label { background: #ff9800; text-align: center; cursor: pointer; padding: 10px; font-size: 0.9rem; border-radius: 8px; color: white; font-weight: bold; display: inline-block; box-sizing: border-box; }
 
 .player-furigana { font-size: 0.8rem; color: #666; margin: 0 0 -5px 0; }
-.modal-section-label { display: block; margin-top: 10px; border-top: 1px dashed #ccc; padding-top: 10px; font-weight: bold; color: var(--grass-green); font-size: 0.85rem;}
+.modal-section-label { display: block; margin-top: 10px; border-top: 1px dashed #ccc; padding-top: 10px; font-weight: bold; color: var(--grass-green); font-size: 0.85rem; }
 .participant-list-container { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
 .empty-participants { font-size: 0.85rem; color: #999; }
 .btn-delete-game { background: var(--danger-color); color: white; border: none; padding: 14px; border-radius: 8px; font-weight: bold; font-size: 1rem; cursor: pointer; }
@@ -759,7 +790,7 @@ th {
 .empty-text { font-size: 0.85rem; color: #666; }
 
 /**
- * 🌟 閲覧専用モード用のスタイル
+ * 閲覧専用モード用のスタイル
  */
 .viewer-mode .admin-only {
     display: none !important;
@@ -787,12 +818,10 @@ th {
     margin-top: 15px;
 }
 
-/* 🌟 追加：JSから移管したユーティリティ＆レイアウトクラス */
 .bg-danger { background: var(--danger-color) !important; }
 .bg-blue { background: var(--score-blue) !important; }
 .bg-green { background: #4caf50 !important; }
 .bg-gray { background: #999 !important; }
-/* 🌟追加：オレンジ色の背景クラス */
 .bg-orange { background: #ff9800 !important; }
 .text-unregistered { color: #999; font-style: italic; }
 .member-email-text { font-size: 0.75rem; color: #999; margin-bottom: 3px; }
@@ -804,18 +833,16 @@ th {
 .badge-gm { margin-left: 0; }
 .ml-8 { margin-left: 8px; }
 .modal-hr { margin: 15px 0; border: none; border-top: 1px dashed #ccc; }
+.modal-hr-lg { margin: 25px 0 15px 0; }
 
-/* 🌟 新規追加：ログイン・登録画面用のテキストスタイル */
 .color-grass { color: var(--grass-green); }
 .color-orange { color: #ff9800; }
 .text-lg { font-size: 1rem; }
 
-/* 🌟 ログイン画面のタイトルを中央揃えにする */
 #login-screen h2 {
     justify-content: center;
 }
 
-/* 🌟 使い方ボタンのデザイン */
 .help-trigger {
     cursor: pointer;
     font-size: 0.8rem;
@@ -837,7 +864,6 @@ th {
     color: white;
 }
 
-/* 🌟 選手ステータスの区切りヘッダー用 */
 .status-header {
     background-color: var(--grass-green) !important;
     color: white;
@@ -849,13 +875,12 @@ th {
     font-size: 0.9rem;
 }
 
-/* 🌟 チェックボックスの表示を復活させる */
 input[type="checkbox"] {
     appearance: auto;
     -webkit-appearance: auto;
 }
 
-/* 🌟 試合一覧のアコーディオン用スタイル */
+/* アコーディオン */
 .accordion-card .game-accordion-body {
     display: none;
     margin-top: 15px;
@@ -871,10 +896,9 @@ input[type="checkbox"] {
 .game-accordion-header {
     cursor: pointer;
     position: relative;
-    padding-right: 25px; /* 矢印アイコンのスペース */
+    padding-right: 25px;
 }
 
-/* 開閉を知らせる矢印アイコン */
 .game-accordion-header::after {
     content: '▼';
     position: absolute;
@@ -886,12 +910,10 @@ input[type="checkbox"] {
     transition: transform 0.2s;
 }
 
-/* 開いている時は矢印を逆に向ける */
 .accordion-card.open .game-accordion-header::after {
     transform: translateY(-50%) rotate(180deg);
 }
 
-/* アコーディオン内のテキストデザイン */
 .game-date-text {
     font-size: 0.85rem;
     color: #666;
@@ -907,22 +929,20 @@ input[type="checkbox"] {
     margin-bottom: 5px;
 }
 
-/* 🌟 スマホでも監督・主将の入力候補（datalist）に「▼」を表示する */
+/* datalist 矢印表示 */
 input[list] {
-    /* 自作の「▼」アイコンを背景として設定 */
     background-image: url('data:image/svg+xml;charset=UTF-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23999"><path d="M7 10l5 5 5-5z"/></svg>');
     background-repeat: no-repeat;
     background-position: right 10px center;
     background-size: 24px;
-    padding-right: 35px; /* アイコンと文字が被らないように余白を確保 */
+    padding-right: 35px;
 }
 
-/* PCブラウザなどで標準の矢印と二重になるのを防ぐ */
 input[list]::-webkit-calendar-picker-indicator {
     opacity: 0;
 }
 
-/* 🌟 選手一覧のアコーディオン用スタイル */
+/* 選手一覧のアコーディオン */
 .player-status-header {
     font-size: 1.1rem;
     color: var(--text-main);
@@ -943,10 +963,18 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 
 .table-container-flat {
-    box-shadow: none; /* アコーディオンの中で二重に影が出ないようにする */
+    box-shadow: none;
 }
 
-/* 🌟 スコア入力のカウンターUI用スタイル（縦型▲▼版） */
+#player-list-container .accordion-card {
+    background-color: #ffffff;
+    border-radius: 10px;
+    padding: 15px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    border: 1px solid var(--border-color);
+}
+
+/* カウンターUI */
 .score-counter {
     display: flex;
     align-items: center;
@@ -980,17 +1008,17 @@ input[list]::-webkit-calendar-picker-indicator {
     padding: 0;
 }
 .btn-spinner:active {
-    background: #dcdcdc; /* 押した時のフィードバック */
+    background: #dcdcdc;
 }
 
-/* 🌟 チーム招待ID表示用のスタイル */
+/* チーム招待ID */
 .team-id-card {
     text-align: center;
     cursor: pointer;
     padding: 20px;
 }
 .team-id-box {
-    background: var(--light-grass); /* 薄緑の背景 */
+    background: var(--light-grass);
     padding: 15px;
     border-radius: 8px;
     font-weight: bold;
@@ -1006,10 +1034,10 @@ input[list]::-webkit-calendar-picker-indicator {
     font-weight: normal;
 }
 
-/* 🌟 投手記録のカウンター用スタイル */
+/* 投手記録カウンター */
 .pitcher-grid-counter {
     display: grid;
-    grid-template-columns: repeat(3, 1fr); /* 2から3に変更 */
+    grid-template-columns: repeat(3, 1fr);
     gap: 10px;
     margin-top: 10px;
     background: #ffffff;
@@ -1037,21 +1065,21 @@ input[list]::-webkit-calendar-picker-indicator {
     font-size: 1rem !important;
 }
 
-/* 🌟 打席入力：前後の打者移動ボタン用スタイル */
+/* 打席入力ナビボタン */
 .atbat-nav-btns {
     display: flex;
     gap: 8px;
     width: 100%;
-    margin-bottom: 10px; /* 下のボタンとの隙間 */
+    margin-bottom: 10px;
 }
 .atbat-nav-btns .btn-save {
-    margin-bottom: 0; /* 横並び時は個別の下余白を消す */
+    margin-bottom: 0;
     flex: 1;
     padding: 12px 5px;
     font-size: 0.95rem;
 }
 
-/* 🌟 入力漏れ防止：スコア常時表示＆ジャンプボタン用スタイル */
+/* スコア常時表示バナー */
 .current-score-banner {
     background: var(--light-grass);
     border: 2px solid var(--grass-green);
@@ -1068,7 +1096,7 @@ input[list]::-webkit-calendar-picker-indicator {
     font-size: 1.1rem;
     font-weight: bold;
     color: var(--text-main);
-    white-space: nowrap; /* 🌟 追加：文字が長くても絶対に改行させない */
+    white-space: nowrap;
 }
 .score-highlight {
     font-size: 1.6rem;
@@ -1096,7 +1124,7 @@ input[list]::-webkit-calendar-picker-indicator {
     color: #ffffff;
 }
 
-/* 🌟 スコアボードから成績画面へのワープボタン用スタイル */
+/* スコアボードからのワープボタン */
 .score-nav-btns {
     display: flex;
     gap: 8px;
@@ -1120,7 +1148,6 @@ input[list]::-webkit-calendar-picker-indicator {
     background: var(--score-blue);
     color: #ffffff;
 }
-/* 投手用のボタンは紫色にする */
 .btn-jump-stats.pitcher {
     border-color: #8e24aa; 
     color: #8e24aa;
@@ -1130,40 +1157,37 @@ input[list]::-webkit-calendar-picker-indicator {
     color: #ffffff;
 }
 
-/* 🌟 スマホ向けのレスポンシブ対応（画面幅に合わせて文字を縮小） */
-
-/* 画面幅が 430px 以下（一般的なスマホサイズ）の場合 */
+/* レスポンシブ */
 @media screen and (max-width: 430px) {
     .current-score-banner {
-        padding: 10px 5px; /* バナーの左右の余白を減らして横幅を確保 */
+        padding: 10px 5px;
     }
     .current-score-text {
-        font-size: 0.9rem; /* チーム名と(先攻)の文字を小さく */
+        font-size: 0.9rem;
     }
     .score-highlight {
-        font-size: 1.3rem; /* 得点の数字を小さく */
-        margin: 0 4px; /* 得点の左右の隙間を狭くする */
+        font-size: 1.3rem;
+        margin: 0 4px;
     }
     .btn-jump-score {
-        font-size: 0.85rem; /* ボタンの文字も少し小さく */
+        font-size: 0.85rem;
         padding: 6px 12px;
     }
     .pitcher-grid-counter {
-        grid-template-columns: repeat(2, 1fr); /* スマホ画面の時は2列に折り返す */
+        grid-template-columns: repeat(2, 1fr);
     }
 }
 
-/* 画面幅が 375px 以下（iPhone SEなどの特に小さいスマホ）の場合 */
 @media screen and (max-width: 375px) {
     .current-score-text {
-        font-size: 0.75rem; /* さらに文字を小さくして1行に収める */
+        font-size: 0.75rem;
     }
     .score-highlight {
         font-size: 1.1rem;
     }
 }
 
-/* 🌟 ヘルプモーダル用のテキストスタイル */
+/* ヘルプモーダル */
 .help-section-title {
     font-weight: bold;
     margin-top: 15px;
@@ -1179,7 +1203,7 @@ input[list]::-webkit-calendar-picker-indicator {
     color: var(--edit-color);
 }
 
-/* 🌟 打席成績の表示切り替えスイッチ用 */
+/* 打席成績表示切替スイッチ */
 .view-toggle-container {
     display: flex;
     margin-bottom: 15px;
@@ -1202,7 +1226,6 @@ input[list]::-webkit-calendar-picker-indicator {
     background: var(--grass-green);
     color: #ffffff;
 }
-/* 打席順表示の時の「◯回」バッジ */
 .inning-badge {
     font-size: 0.7rem;
     color: #666;
@@ -1212,7 +1235,8 @@ input[list]::-webkit-calendar-picker-indicator {
     display: inline-block;
     margin-bottom: 4px;
 }
-/* 🌟 追加：スコアカウンターの上下配置用スタイル */
+
+/* スコアカウンター上下配置 */
 .score-counter-vertical {
     display: flex;
     flex-direction: column;
@@ -1244,7 +1268,7 @@ input[list]::-webkit-calendar-picker-indicator {
     background: #dcdcdc;
 }
 
-/* 🌟 ローディング画面用のスタイル */
+/* ローディング画面 */
 .loading-wrapper {
     text-align: center;
     margin-top: 40vh;
@@ -1259,7 +1283,7 @@ input[list]::-webkit-calendar-picker-indicator {
     letter-spacing: 2px;
 }
 
-/* 🌟 試合情報のアクションボタン（縦一列フル幅） */
+/* 試合情報アクションボタン */
 .game-action-btns {
     display: flex;
     flex-direction: column;
@@ -1267,24 +1291,11 @@ input[list]::-webkit-calendar-picker-indicator {
     margin-top: 15px;
 }
 
-/* 🌟 スマホでのダブルタップ拡大（ズーム）を防ぎ、タップの反応速度を上げる */
+/* スマホでのダブルタップ拡大防止 */
 button, input, select, textarea, .atbat-cell, .game-accordion-header {
     touch-action: manipulation;
 }
 
-/* 🌟 JS内のインラインスタイルから統合したクラス */
-.flex-2 {
-    flex: 2 !important;
-}
-.text-center {
-    text-align: center !important;
-}
-.text-danger {
-    color: var(--danger-color) !important;
-}
-.modal-hr-lg {
-    margin: 25px 0 15px 0;
-}
 .delete-warning-title {
     color: var(--danger-color);
     font-weight: bold;
@@ -1305,11 +1316,47 @@ button, input, select, textarea, .atbat-cell, .game-accordion-header {
     border: 1px solid #c8e6c9;
 }
 
-/* 🌟 選手一覧のアコーディオンを「白背景のカード」にしてタップしやすくする */
-#player-list-container .accordion-card {
-    background-color: #ffffff;
-    border-radius: 10px;
+/* 体験版モード専用スタイル */
+.trial-notice-box {
+    background: #fff8e1;
+    border: 2px solid #ff9800;
+    border-radius: 12px;
     padding: 15px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-    border: 1px solid var(--border-color);
+    margin-bottom: 15px;
+}
+.trial-notice-title {
+    font-weight: bold;
+    color: #e65100;
+    font-size: 0.95rem;
+    margin: 0 0 6px 0;
+}
+.trial-status-bar {
+    background: #fff3e0;
+    border: 1px solid #ffb74d;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.trial-status-text {
+    font-size: 0.85rem;
+    font-weight: bold;
+    color: #e65100;
+}
+.trial-limit-notice {
+    background: #ffebee;
+    border: 1px solid #ef9a9a;
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 8px;
+}
+.trial-limit-title {
+    font-size: 0.85rem;
+    font-weight: bold;
+    color: var(--danger-color);
+    margin: 0 0 6px 0;
 }
