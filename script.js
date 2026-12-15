@@ -21,14 +21,24 @@ db.enablePersistence()
   });
 
 /**
+ * 🌟 ローカル保存キー・定数
+ */
+const TEST_TEAM_KEY = 'baseball_test_team_data';
+const TRIAL_TEAM_KEY = 'baseball_trial_team_data';
+const TRIAL_COUNTED_GAMES_KEY = 'baseball_trial_counted_game_ids';
+const MAX_TRIAL_FINISHED_GAMES = 3;
+
+/**
  * 🌟 アプリ全体の状態管理
  */
 let currentUser = null;       
 let currentTeamId = null;
 let currentTeamAdmins = [];
 
-// 🌟 追加：現在ローカルのお試しテストチームを開いているかどうかの判定フラグ
-let isLocalTestTeam = false;
+// モード管理：未ログイン体験版フラグ と 開いているチームの種別（'cloud' | 'trial' | 'tutorial' | null）
+let isGuestMode = false;
+let currentTeamMode = null;
+let isMigratingTrialData = false;
 
 const positionOptions = ["P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH"];
 const lineupPositionOptions = ["P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH", "EH", "ベンチ"];
@@ -45,6 +55,59 @@ let currentGameYear = "all";
 let tempParticipants = [];
 let tempPitchers = []; 
 let unsubscribeTeamSnapshot = null; 
+
+/**
+ * 🌟 共通ヘルパー関数
+ */
+function getCurrentUid() {
+    return currentUser ? currentUser.uid : "local_user";
+}
+
+function isCurrentUserAdmin() {
+    if (currentTeamMode === 'trial') return true;
+    return currentTeamAdmins.includes(getCurrentUid());
+}
+
+function getTrialCountedGameIds() {
+    try {
+        const raw = localStorage.getItem(TRIAL_COUNTED_GAMES_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function addTrialCountedGameId(gameId) {
+    const ids = getTrialCountedGameIds();
+    const idStr = String(gameId);
+    if (!ids.includes(idStr)) {
+        ids.push(idStr);
+        localStorage.setItem(TRIAL_COUNTED_GAMES_KEY, JSON.stringify(ids));
+    }
+}
+
+function canFinishTrialGame(gameId) {
+    if (currentTeamMode !== 'trial') return true;
+    const ids = getTrialCountedGameIds();
+    if (ids.includes(String(gameId))) return true;
+    return ids.length < MAX_TRIAL_FINISHED_GAMES;
+}
+
+function updateTrialBanner() {
+    const banner = document.getElementById('app-trial-banner');
+    const textEl = document.getElementById('app-trial-status-text');
+    if (!banner || !textEl) return;
+
+    if (currentTeamMode === 'trial') {
+        const used = getTrialCountedGameIds().length;
+        const remaining = Math.max(0, MAX_TRIAL_FINISHED_GAMES - used);
+        textEl.innerText = `🔰 体験版（端末内保存）｜成績集計：残り ${remaining} / ${MAX_TRIAL_FINISHED_GAMES} 試合`;
+        banner.classList.remove('hidden');
+    } else {
+        banner.classList.add('hidden');
+    }
+}
 
 /**
  * 🌟 セキュリティ対策（XSS防止）
@@ -82,18 +145,124 @@ function showLoginForm() {
     document.getElementById('login-form-container').classList.remove('hidden');
 }
 
+function updateMyPageModeUI() {
+    const titleEl = document.getElementById('mypage-title');
+    const authBtn = document.getElementById('mypage-auth-btn');
+    const trialBanner = document.getElementById('mypage-trial-banner');
+    const accountSection = document.getElementById('mypage-account-section');
+
+    if (isGuestMode && !currentUser) {
+        if (titleEl) titleEl.innerText = "マイページ（体験版）";
+        if (authBtn) {
+            authBtn.innerText = "ログイン / 登録";
+            authBtn.onclick = () => goToLoginFromTrial(false);
+        }
+        if (trialBanner) trialBanner.classList.remove('hidden');
+        if (accountSection) accountSection.classList.add('hidden');
+    } else {
+        if (titleEl) titleEl.innerText = "マイページ";
+        if (authBtn) {
+            authBtn.innerText = "ログアウト";
+            authBtn.onclick = logout;
+        }
+        if (trialBanner) trialBanner.classList.add('hidden');
+        if (accountSection) accountSection.classList.remove('hidden');
+    }
+}
+
+/**
+ * 🌟 体験版モードの開始・ログイン画面への誘導
+ */
+function startTrialMode() {
+    isGuestMode = true;
+    currentTeamMode = null;
+
+    // チュートリアルチームが未作成なら自動生成
+    if (!localStorage.getItem(TEST_TEAM_KEY)) {
+        createTestTeam(true);
+    }
+
+    updateMyPageModeUI();
+    showScreen('mypage-screen');
+    loadUserTeams();
+}
+
+function goToLoginFromTrial(openRegister = false) {
+    closeModal();
+    isGuestMode = false;
+    currentTeamMode = null;
+    currentTeamId = null;
+    currentTeamAdmins = [];
+    players = [];
+    games = [];
+    updateTrialBanner();
+    showScreen('login-screen');
+    if (openRegister) {
+        showRegisterForm();
+    } else {
+        showLoginForm();
+    }
+}
+
+/**
+ * 🌟 体験版の自チームをFirebaseへ移行する処理
+ */
+async function migrateTrialTeamIfNeeded(user) {
+    if (isMigratingTrialData) return;
+    const trialStr = localStorage.getItem(TRIAL_TEAM_KEY);
+    if (!trialStr) return;
+
+    isMigratingTrialData = true;
+    try {
+        const trialData = JSON.parse(trialStr);
+        const teamName = trialData.team_name || "マイチーム";
+        const shouldMigrate = confirm(
+            `体験版で作成したチーム「${teamName}」のデータが見つかりました。\n` +
+            `このアカウントへ移行しますか？\n` +
+            `（※移行すると、4試合目以降の集計や他メンバーの招待も使えるようになります。チュートリアルチームは引き続きローカルに残ります）`
+        );
+
+        if (shouldMigrate) {
+            await db.collection("teams").add({
+                team_name: teamName,
+                manager_name: trialData.manager_name || "",
+                captain_name: trialData.captain_name || "",
+                owner: user.uid,
+                members: [user.uid],
+                admins: [user.uid],
+                players: trialData.players || [],
+                games: trialData.games || []
+            });
+            localStorage.removeItem(TRIAL_TEAM_KEY);
+            localStorage.removeItem(TRIAL_COUNTED_GAMES_KEY);
+            alert(`チーム「${teamName}」のデータをアカウントに移行しました！`);
+        }
+    } catch (e) {
+        console.error("体験版データの移行エラー:", e);
+        alert("体験版データの移行中にエラーが発生しました: " + e.message);
+    } finally {
+        isMigratingTrialData = false;
+    }
+}
+
 /**
  * 🌟 onAuthStateChanged 
  */
 auth.onAuthStateChanged(async (user) => {
     if (user) {
         currentUser = user;
+        isGuestMode = false;
         const uDoc = await db.collection("users").doc(user.uid).get();
         if (uDoc.exists && uDoc.data().name) {
             document.getElementById('edit-username-input').value = uDoc.data().name;
         } else {
             document.getElementById('edit-username-input').value = "";
         }
+
+        // 体験版の自チームがあれば移行を確認
+        await migrateTrialTeamIfNeeded(user);
+
+        updateMyPageModeUI();
         showScreen('mypage-screen');
         loadUserTeams(); 
     } else {
@@ -105,7 +274,10 @@ auth.onAuthStateChanged(async (user) => {
         currentUser = null;
         currentTeamId = null;
         currentTeamAdmins = [];
-        showScreen('login-screen');
+        if (!isGuestMode) {
+            currentTeamMode = null;
+            showScreen('login-screen');
+        }
     }
 });
 
@@ -145,8 +317,10 @@ async function registerAccount() {
         document.getElementById('register-password-input').value = "";
         document.getElementById('register-name-input').value = "";
         
-        // 🌟 新規登録直後にテストチームを自動生成する
-        createTestTeam(true);
+        // チュートリアルチームが未作成の場合のみ自動生成（体験版で作成済みなら維持）
+        if (!localStorage.getItem(TEST_TEAM_KEY)) {
+            createTestTeam(true);
+        }
 
     } catch(error) {
         if (error.code === 'auth/email-already-in-use') {
@@ -168,7 +342,11 @@ async function resetPassword() {
 }
 
 function logout() {
-    if(confirm("ログアウトしますか？")) auth.signOut();
+    if(confirm("ログアウトしますか？")) {
+        isGuestMode = false;
+        currentTeamMode = null;
+        auth.signOut();
+    }
 }
 
 async function deleteAccount() {
@@ -203,7 +381,7 @@ async function updateUserName() {
 }
 
 function checkAdmin() {
-    if (!currentTeamAdmins.includes(currentUser.uid)) {
+    if (!isCurrentUserAdmin()) {
         alert("【閲覧専用モード】\nデータの追加・編集・削除には「管理者権限」が必要です。\nチームの作成者（監督）に権限の付与を依頼してください。");
         return false;
     }
@@ -217,49 +395,80 @@ async function loadUserTeams() {
     const listEl = document.getElementById('user-team-list');
     listEl.innerHTML = '<p class="empty-message">読み込み中...</p>';
     try {
-        const snapshot = await db.collection("teams").where("members", "array-contains", currentUser.uid).get();
         let html = '';
-        
-        // 通常のFirebaseチームの展開
-        if (!snapshot.empty) {
-            snapshot.forEach(doc => {
-                const data = doc.data();
-                const admins = data.admins || [];
-                const ownerUid = data.owner || admins[0];
-                const isGM = (currentUser.uid === ownerUid);
-                const isAdmin = admins.includes(currentUser.uid);
-                let badge = '';
-                if (isGM) { badge = '<span class="admin-badge bg-danger">GM</span>'; } 
-                else if (isAdmin) { badge = '<span class="admin-badge admin-badge-orange">管理者</span>'; }
-                const safeTeamName = escapeHTML(data.team_name);
-                html += `
-                    <div class="team-item-wrapper">
-                        <button class="team-select-btn team-select-btn-flex" onclick="selectTeam('${doc.id}', '${safeTeamName}')">${safeTeamName} ${badge}</button>
-                        <button class="btn-small-action bg-gray btn-leave" onclick="leaveTeam('${doc.id}', '${safeTeamName}')">退出</button>
-                    </div>
-                `;
-            });
+        let hasMainTeam = false;
+
+        // 1. ログイン中ならFirebaseのチームを展開
+        if (!isGuestMode && currentUser) {
+            const snapshot = await db.collection("teams").where("members", "array-contains", currentUser.uid).get();
+            if (!snapshot.empty) {
+                hasMainTeam = true;
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    const admins = data.admins || [];
+                    const ownerUid = data.owner || admins[0];
+                    const isGM = (currentUser.uid === ownerUid);
+                    const isAdmin = admins.includes(currentUser.uid);
+                    let badge = '';
+                    if (isGM) { badge = '<span class="admin-badge bg-danger">GM</span>'; } 
+                    else if (isAdmin) { badge = '<span class="admin-badge admin-badge-orange">管理者</span>'; }
+                    const safeTeamName = escapeHTML(data.team_name);
+                    html += `
+                        <div class="team-item-wrapper">
+                            <button class="team-select-btn team-select-btn-flex" onclick="selectTeam('${doc.id}', '${safeTeamName}')">${safeTeamName} ${badge}</button>
+                            <button class="btn-small-action bg-gray btn-leave" onclick="leaveTeam('${doc.id}', '${safeTeamName}')">退出</button>
+                        </div>
+                    `;
+                });
+            }
         }
 
-        // 🌟 追加：ローカルのテストチームが存在するか確認し、あればリストの末尾に追加する
-        const localDataStr = localStorage.getItem('baseball_test_team_data');
+        // 2. 体験版モード（未ログイン）かつローカル自チームがあれば表示
+        const trialDataStr = localStorage.getItem(TRIAL_TEAM_KEY);
+        const createTeamBtn = document.getElementById('btn-create-team');
+        if (isGuestMode && !currentUser) {
+            if (trialDataStr) {
+                hasMainTeam = true;
+                const trialData = JSON.parse(trialDataStr);
+                const safeTeamName = escapeHTML(trialData.team_name);
+                const usedCount = getTrialCountedGameIds().length;
+                const badge = `<span class="admin-badge bg-blue">体験版 (${usedCount}/${MAX_TRIAL_FINISHED_GAMES}試合)</span>`;
+                html += `
+                    <div class="team-item-wrapper">
+                        <button class="team-select-btn team-select-btn-flex team-select-btn-trial" onclick="selectTrialTeam()">${safeTeamName} ${badge}</button>
+                        <button class="btn-small-action bg-danger btn-leave" onclick="deleteTrialTeam()">削除</button>
+                    </div>
+                `;
+            }
+            if (createTeamBtn) {
+                createTeamBtn.innerText = trialDataStr
+                    ? "＋ 新しいチームを作成する（体験版は1チームまで）"
+                    : "＋ 自チームを作成する（体験版・1チームまで）";
+            }
+        } else {
+            if (createTeamBtn) {
+                createTeamBtn.innerText = "＋ 新しいチームを作成する";
+            }
+        }
+
+        // 3. ローカルのチュートリアルチーム（テスト）が存在するか確認し、あればリストの下方に追加
+        const localDataStr = localStorage.getItem(TEST_TEAM_KEY);
         const testTeamBtn = document.getElementById('btn-create-test-team');
         
         if (localDataStr) {
             const localData = JSON.parse(localDataStr);
             const safeTeamName = escapeHTML(localData.team_name);
             const badge = '<span class="admin-badge bg-danger">お試し版</span>';
+            const dividerClass = hasMainTeam ? 'test-team-divider' : '';
             html += `
-                <div class="team-item-wrapper" style="border-top: 2px dashed #ccc; margin-top: 15px; padding-top: 15px;">
-                    <button class="team-select-btn team-select-btn-flex" style="border-color: #ff9800; color: #ff9800;" onclick="selectLocalTestTeam()">${safeTeamName} ${badge}</button>
+                <div class="team-item-wrapper ${dividerClass}">
+                    <button class="team-select-btn team-select-btn-flex team-select-btn-test" onclick="selectLocalTestTeam()">${safeTeamName} ${badge}</button>
                     <button class="btn-small-action bg-danger btn-leave" onclick="deleteLocalTestTeam()">削除</button>
                 </div>
             `;
-            // テストチームがすでにある場合は「自動生成」ボタンを隠す
-            if (testTeamBtn) testTeamBtn.style.display = 'none';
+            if (testTeamBtn) testTeamBtn.classList.add('hidden');
         } else {
-            // なければボタンを表示
-            if (testTeamBtn) testTeamBtn.style.display = 'block';
+            if (testTeamBtn) testTeamBtn.classList.remove('hidden');
         }
 
         if (html === '') {
@@ -296,9 +505,22 @@ async function leaveTeam(teamId, teamName) {
 }
 
 function showCreateTeamModal() {
-    document.getElementById('modal-title').innerText = "新しいチームを作成";
+    if (isGuestMode && !currentUser && localStorage.getItem(TRIAL_TEAM_KEY)) {
+        if (confirm("体験版では自チームは1チームまで作成できます。\n複数チームの作成やクラウド保存・共有を行うには無料アカウント登録が必要です。\n\n登録画面へ進みますか？")) {
+            goToLoginFromTrial(true);
+        }
+        return;
+    }
+
+    const title = (isGuestMode && !currentUser) ? "自チームを作成（体験版）" : "新しいチームを作成";
+    const noteHtml = (isGuestMode && !currentUser)
+        ? `<p class="help-text">※この端末に一時保存されます。あとからアカウント登録するとそのまま引き継げます。</p>`
+        : "";
+
+    document.getElementById('modal-title').innerText = title;
     document.getElementById('modal-body').innerHTML = `
         <div class="edit-form">
+            ${noteHtml}
             <input type="text" id="new-team-name" class="large-select w-100" placeholder="チーム名を入力">
             <div class="modal-btns mt-20">
                 <button class="btn-save" onclick="createNewTeam()">作成する</button>
@@ -309,8 +531,30 @@ function showCreateTeamModal() {
 }
 
 async function createNewTeam() {
-    const teamName = document.getElementById('new-team-name').value;
+    const teamName = document.getElementById('new-team-name').value.trim();
     if (!teamName) return alert("チーム名を入力してください");
+
+    // 体験版モード（未ログイン）の場合はローカルに保存
+    if (isGuestMode && !currentUser) {
+        if (localStorage.getItem(TRIAL_TEAM_KEY)) {
+            return alert("体験版で作成できる自チームは1チームまでです。");
+        }
+        const trialTeamData = {
+            team_name: teamName,
+            manager_name: "",
+            captain_name: "",
+            owner: "local_user",
+            members: ["local_user"],
+            admins: ["local_user"],
+            players: [],
+            games: []
+        };
+        localStorage.setItem(TRIAL_TEAM_KEY, JSON.stringify(trialTeamData));
+        closeModal();
+        loadUserTeams();
+        return;
+    }
+
     try {
         await db.collection("teams").add({
             team_name: teamName, manager_name: "", captain_name: "",
@@ -338,15 +582,15 @@ async function joinTeam() {
 }
 
 function copyTeamId() {
-    if (!currentTeamId) return;
+    if (!currentTeamId || currentTeamMode !== 'cloud') return;
     navigator.clipboard.writeText(currentTeamId).then(() => {
         alert("招待ID「" + currentTeamId + "」をコピーしました！\nLINE等でメンバーに共有して、チームに参加してもらってください。");
     }).catch(err => { alert("コピーに失敗しました。このIDを手動でコピーしてください: " + currentTeamId); });
 }
 
-// 🌟 通常のチーム（Firebase）を選択した時の処理
+// 通常のチーム（Firebase）を選択した時の処理
 async function selectTeam(teamId, teamName) {
-    isLocalTestTeam = false; // クラウドモードON
+    currentTeamMode = 'cloud';
     currentTeamId = teamId;
     document.getElementById('current-team-display').innerText = teamName;
     const idDisplay = document.getElementById('team-id-display');
@@ -357,8 +601,10 @@ async function selectTeam(teamId, teamName) {
     const roleSimulator = document.getElementById('local-role-simulator');
     if (roleSimulator) roleSimulator.classList.add('hidden');
     
-    const inviteCard = document.getElementById('invite-id-card'); // 🌟 追加
-    if (inviteCard) inviteCard.style.display = 'block'; // 🌟 追加：通常のチームでは招待IDを表示する
+    const inviteCard = document.getElementById('invite-id-card');
+    if (inviteCard) inviteCard.classList.remove('hidden');
+
+    updateTrialBanner();
 
     if (unsubscribeTeamSnapshot) {
         unsubscribeTeamSnapshot();
@@ -407,8 +653,62 @@ async function selectTeam(teamId, teamName) {
     });
 }
 
+// 体験版の自チーム（ローカル）を開く処理
+function selectTrialTeam() {
+    currentTeamMode = 'trial';
+    currentTeamId = 'local-trial-team';
+    const localUid = getCurrentUid();
+
+    const trialDataStr = localStorage.getItem(TRIAL_TEAM_KEY);
+    if (!trialDataStr) return;
+    const data = JSON.parse(trialDataStr);
+
+    currentTeamAdmins = [localUid];
+
+    document.getElementById('current-team-display').innerText = data.team_name;
+
+    const appScreen = document.getElementById('main-app-screen');
+    const modalOverlay = document.getElementById('modal-overlay');
+    const manageBtn = document.getElementById('manage-members-btn');
+    const roleSimulator = document.getElementById('local-role-simulator');
+    const inviteCard = document.getElementById('invite-id-card');
+
+    appScreen.classList.remove('viewer-mode');
+    modalOverlay.classList.remove('viewer-mode');
+    if (manageBtn) manageBtn.classList.add('hidden');
+    if (roleSimulator) roleSimulator.classList.add('hidden');
+    if (inviteCard) inviteCard.classList.add('hidden');
+
+    updateTrialBanner();
+
+    players = data.players || [];
+    games = data.games || [];
+    document.getElementById('team-name-input').value = data.team_name || "";
+    document.getElementById('manager-name-input').value = data.manager_name || "";
+    document.getElementById('captain-name-input').value = data.captain_name || "";
+
+    if (currentGameForScore) {
+        const updatedGame = games.find(g => g.id === currentGameForScore.id);
+        if (updatedGame) {
+            currentGameForScore = updatedGame;
+        }
+    }
+
+    renderPlayerList();
+    renderGameList();
+    updateTeamRecord();
+    renderStatsPage();
+    showScreen('main-app-screen');
+}
+
+function deleteTrialTeam() {
+    if (!confirm("体験版の自チームを削除しますか？\n（選手情報・試合・成績データがすべて消去されます。※終了済み試合数のカウントは保持されます）")) return;
+    localStorage.removeItem(TRIAL_TEAM_KEY);
+    loadUserTeams();
+}
+
 function backToMyPage() {
-    isLocalTestTeam = false; // 戻る時はモードリセット
+    currentTeamMode = null;
     if (unsubscribeTeamSnapshot) {
         unsubscribeTeamSnapshot();
         unsubscribeTeamSnapshot = null;
@@ -417,6 +717,8 @@ function backToMyPage() {
     currentTeamId = null;
     currentTeamAdmins = [];
     players = []; games = [];
+    updateTrialBanner();
+    updateMyPageModeUI();
     showScreen('mypage-screen');
     loadUserTeams();
 }
@@ -425,7 +727,7 @@ function backToMyPage() {
  * 🌟 メンバー・権限管理機能
  */
 async function showMemberManagementModal() {
-    if (!currentTeamId || isLocalTestTeam) return;
+    if (!currentTeamId || currentTeamMode !== 'cloud') return;
     document.getElementById('modal-title').innerText = "メンバー情報取得中...";
     document.getElementById('modal-overlay').style.display = 'flex';
     try {
@@ -523,15 +825,21 @@ window.onload = function() {
             el.addEventListener('change', async (e) => {
                 if (!checkAdmin()) { e.target.value = e.target.defaultValue; return; }
                 
-                // 🌟 チーム名等の編集もローカル/Firebaseで分岐
-                if (isLocalTestTeam) {
-                    updateLocalTestData(field.key, e.target.value);
+                if (currentTeamMode === 'tutorial') {
+                    updateLocalTeamData(TEST_TEAM_KEY, field.key, e.target.value);
                     if(field.key === 'team_name') document.getElementById('current-team-display').innerText = e.target.value;
                     e.target.defaultValue = e.target.value;
                     return;
                 }
 
-                if (currentTeamId) {
+                if (currentTeamMode === 'trial') {
+                    updateLocalTeamData(TRIAL_TEAM_KEY, field.key, e.target.value);
+                    if(field.key === 'team_name') document.getElementById('current-team-display').innerText = e.target.value;
+                    e.target.defaultValue = e.target.value;
+                    return;
+                }
+
+                if (currentTeamId && currentTeamMode === 'cloud') {
                     await db.collection("teams").doc(currentTeamId).update({ [field.key]: e.target.value });
                     if(field.key === 'team_name') document.getElementById('current-team-display').innerText = e.target.value;
                     e.target.defaultValue = e.target.value;
@@ -1235,7 +1543,7 @@ function renderPitcherRows() {
     const wrapper = document.getElementById('pitcher-wrapper');
     wrapper.innerHTML = "";
     
-    const isAdmin = currentTeamAdmins.includes(currentUser.uid);
+    const isAdmin = isCurrentUserAdmin();
     let totalOutsAll = 0; 
 
     tempPitchers.forEach((item, index) => {
@@ -1514,7 +1822,7 @@ function removeAtBatColumn() {
 function addAtBatColumn() { currentAtBatColumns++; renderAtBatMatrix(); }
 
 function openAtBatInput(lineIdx, atBatIdx, targetInning) {
-    if (!currentTeamAdmins.includes(currentUser.uid)) return alert("【閲覧専用モード】\nこの操作は管理者のみ可能です。");
+    if (!isCurrentUserAdmin()) return alert("【閲覧専用モード】\nこの操作は管理者のみ可能です。");
     const g = currentGameForScore;
     const viewMode = g.atBatViewMode || 'paper';
     const item = g.lineup[lineIdx];
@@ -1674,9 +1982,20 @@ function clearAtBatInput(lineIdx, atBatIdx) {
 function showScoreInputModal(gameId) {
     currentGameForScore = games.find(game => game.id === gameId);
     if (!currentGameForScore.innings) currentGameForScore.innings = Array(9).fill().map(() => ({ us: "", them: "" }));
-    const isAdmin = currentTeamAdmins.includes(currentUser.uid);
-    const disabledAttr = isAdmin ? "" : "disabled";
-    const labelClass = isAdmin ? "" : "disabled-label";
+    const isAdmin = isCurrentUserAdmin();
+    const canFinish = canFinishTrialGame(gameId);
+
+    const isFinishLockedByTrial = (currentTeamMode === 'trial' && !canFinish);
+    const disabledAttr = (isAdmin && !isFinishLockedByTrial) ? "" : "disabled";
+    const labelClass = (isAdmin && !isFinishLockedByTrial) ? "" : "disabled-label";
+
+    const trialLimitNoticeHtml = isFinishLockedByTrial ? `
+        <div class="trial-limit-notice">
+            <p class="trial-limit-title">🔒 体験版の集計上限（累計${MAX_TRIAL_FINISHED_GAMES}試合）に達しました</p>
+            <p class="help-text-small mb-10">スコアの入力・保存は引き続き可能ですが、4試合目以降を「終了」にして成績に反映するには無料アカウント登録が必要です（登録時に今のチームデータをそのまま引き継げます）。</p>
+            <button class="btn-small-action btn-small-orange w-100 p-10" onclick="goToLoginFromTrial(true)">無料アカウント登録して集計する</button>
+        </div>
+    ` : "";
 
     document.getElementById('modal-title').innerText = "イニングスコア入力";
     
@@ -1698,9 +2017,10 @@ function showScoreInputModal(gameId) {
                 <button class="btn-small-action bg-danger flex-1" onclick="removeInning()">ー イニング削除</button>
             </div>
             <label class="checkbox-label-row ${labelClass} mt-10">
-                <input type="checkbox" id="s-finished" class="chk-finished" ${currentGameForScore.isFinished ? 'checked' : ''} ${disabledAttr}>
+                <input type="checkbox" id="s-finished" class="chk-finished" ${currentGameForScore.isFinished && !isFinishLockedByTrial ? 'checked' : ''} ${disabledAttr}>
                 この試合を終了とする（集計に反映）
             </label>
+            ${trialLimitNoticeHtml}
             <div class="modal-btns mt-20">
                 <button class="btn-save admin-only" onclick="saveScoreBoard()">スコアを保存して閉じる</button>
             </div>
@@ -1710,13 +2030,32 @@ function showScoreInputModal(gameId) {
     document.getElementById('modal-overlay').style.display = 'flex';
 }
 
+function applyFinishedCheckboxToGame(g, finishCheckbox) {
+    if (!finishCheckbox) return;
+    if (finishCheckbox.checked) {
+        if (currentTeamMode === 'trial') {
+            if (canFinishTrialGame(g.id)) {
+                g.isFinished = true;
+                addTrialCountedGameId(g.id);
+            } else {
+                g.isFinished = false;
+                alert(`体験版で終了（成績集計）できるのは累計${MAX_TRIAL_FINISHED_GAMES}試合までです。\n4試合目以降を集計するには無料アカウント登録を行ってください。`);
+            }
+        } else {
+            g.isFinished = true;
+        }
+    } else {
+        g.isFinished = false;
+    }
+}
+
 function jumpFromScoreTo(destination, gameId) {
-    if (currentTeamAdmins.includes(currentUser.uid)) {
+    if (isCurrentUserAdmin()) {
         const g = currentGameForScore;
         g.score.us = g.innings.reduce((sum, inn) => sum + (parseInt(inn.us) || 0), 0);
         g.score.them = g.innings.reduce((sum, inn) => sum + (parseInt(inn.them) || 0), 0);
         const finishCheckbox = document.getElementById('s-finished');
-        if (finishCheckbox) g.isFinished = finishCheckbox.checked;
+        applyFinishedCheckboxToGame(g, finishCheckbox);
         
         saveAndRefreshGames(); 
         updateTeamRecord();
@@ -1738,7 +2077,7 @@ function renderScoreBoardTable() {
     const g = currentGameForScore;
     const headerHtml = g.innings.map((_, i) => `<th>${i + 1}</th>`).join('');
 
-    const isAdmin = currentTeamAdmins.includes(currentUser.uid);
+    const isAdmin = isCurrentUserAdmin();
 
     const createCounterHtml = (index, team, value) => {
         const valStr = (value === "" || value === undefined) ? "0" : value;
@@ -1803,7 +2142,8 @@ function saveScoreBoard() {
     const g = currentGameForScore;
     g.score.us = g.innings.reduce((sum, inn) => sum + (parseInt(inn.us) || 0), 0);
     g.score.them = g.innings.reduce((sum, inn) => sum + (parseInt(inn.them) || 0), 0);
-    g.isFinished = document.getElementById('s-finished').checked;
+    const finishCheckbox = document.getElementById('s-finished');
+    applyFinishedCheckboxToGame(g, finishCheckbox);
     saveAndRefreshGames();
     updateTeamRecord();
     closeModal();
@@ -1821,49 +2161,60 @@ function deleteGame(id) {
     }
 }
 
-// 🌟 修正：Firebaseへの保存とローカルへの保存を分岐させる
+// Firebaseへの保存とローカル（体験版 / チュートリアル）への保存を分岐させる
 async function saveAndRefreshPlayers() {
     renderPlayerList(); 
-    if (isLocalTestTeam) {
-        updateLocalTestData('players', players);
+    if (currentTeamMode === 'tutorial') {
+        updateLocalTeamData(TEST_TEAM_KEY, 'players', players);
         return;
     }
-    if (currentTeamId) {
+    if (currentTeamMode === 'trial') {
+        updateLocalTeamData(TRIAL_TEAM_KEY, 'players', players);
+        return;
+    }
+    if (currentTeamId && currentTeamMode === 'cloud') {
         try { await db.collection("teams").doc(currentTeamId).update({ players: players }); } 
         catch(e) { console.error("選手保存エラー", e); }
     }
 }
 
-// 🌟 修正：Firebaseへの保存とローカルへの保存を分岐させる
 async function saveAndRefreshGames() {
     renderGameList();
     renderStatsPage(); 
-    if (isLocalTestTeam) {
-        updateLocalTestData('games', games);
+    updateTrialBanner();
+    if (currentTeamMode === 'tutorial') {
+        updateLocalTeamData(TEST_TEAM_KEY, 'games', games);
         return;
     }
-    if (currentTeamId) {
+    if (currentTeamMode === 'trial') {
+        updateLocalTeamData(TRIAL_TEAM_KEY, 'games', games);
+        return;
+    }
+    if (currentTeamId && currentTeamMode === 'cloud') {
         try { await db.collection("teams").doc(currentTeamId).update({ games: games }); } 
         catch(e) { console.error("試合保存エラー", e); }
     }
 }
 
-// 🌟 追加：ローカルテストチームのデータを更新する汎用関数
-function updateLocalTestData(key, value) {
-    const localDataStr = localStorage.getItem('baseball_test_team_data');
+function updateLocalTeamData(storageKey, key, value) {
+    const localDataStr = localStorage.getItem(storageKey);
     if (localDataStr) {
         const data = JSON.parse(localDataStr);
         data[key] = value;
-        localStorage.setItem('baseball_test_team_data', JSON.stringify(data));
+        localStorage.setItem(storageKey, JSON.stringify(data));
     }
 }
 
 function showHelpModal(pageId) {
     const helpData = {
         login: {
-            title: "ログイン・新規登録の使い方",
+            title: "ログイン・新規登録・体験版の使い方",
             content: `
                 <div class="help-content-modal">
+                    <p class="help-section-title text-blue">【まずは試したい方（体験版）】</p>
+                    <p>・「ログインせずにお試し（体験版）」から登録なしで操作を体験できます。</p>
+                    <p>・自チーム1つ（累計3試合の集計まで）とチュートリアルが使え、あとから無料登録すると自チームをそのまま引き継げます。</p>
+                    <hr class="modal-hr">
                     <p class="help-section-title">【はじめての方（新規登録）】</p>
                     <p>1. お使いの「メールアドレス」と「パスワード(6文字以上)」を入力します。</p>
                     <p>2. 「登録して始める」ボタンを押します。</p>
@@ -1879,7 +2230,7 @@ function showHelpModal(pageId) {
                     <p>・チームの基本情報と、所属する<strong>選手の名簿</strong>を管理します。</p>
                     <p>・「選手登録」からメンバーを追加してください（現役選手の背番号重複はできません）。</p>
                     <p>・<strong>チーム招待ID</strong>は画面の一番下にあります。新メンバーを招待する際にご活用ください。</p>
-                    <p>・データはクラウドへ保存されるため、手動でのバックアップは不要です。</p>
+                    <p>・ログイン時のデータはクラウドへ保存されるため、手動でのバックアップは不要です。</p>
                 </div>`
         },
         game: {
@@ -2100,7 +2451,7 @@ function closeModal() {
 
 function jumpToScoreBoard(gameId) {
     if (document.getElementById('pitcher-wrapper')) {
-        if (currentTeamAdmins.includes(currentUser.uid)) {
+        if (isCurrentUserAdmin()) {
             const filtered = tempPitchers.filter(item => item.playerId !== "");
             currentGameForScore.pitchers = filtered;
             saveAndRefreshGames();
@@ -2111,7 +2462,7 @@ function jumpToScoreBoard(gameId) {
 }
 
 /**
- * 🌟 テストチーム自動生成・操作機能（ローカルストレージに保存）
+ * 🌟 チュートリアル（テストチーム）自動生成・操作機能（ローカルストレージに保存）
  */
 function createTestTeam(isSilent = false) {
     if (!isSilent) {
@@ -2152,18 +2503,19 @@ function createTestTeam(isSilent = false) {
         };
     });
 
+    const localUid = getCurrentUid();
     const testTeamData = {
-        team_name: `テスト`, // 🌟 修正：シンプルに「テスト」のみに変更
+        team_name: `テスト`,
         manager_name: "監督ダミー", 
         captain_name: "主将ダミー",
-        owner: "local_user", 
-        members: ["local_user"], 
-        admins: ["local_user"],  
+        owner: localUid, 
+        members: [localUid], 
+        admins: [localUid],  
         players: formattedPlayers, 
         games: []
     };
 
-    localStorage.setItem('baseball_test_team_data', JSON.stringify(testTeamData));
+    localStorage.setItem(TEST_TEAM_KEY, JSON.stringify(testTeamData));
     
     if (!isSilent) {
         alert("お試しチームを作成しました！\nまずは選手一覧を開いてみてください。");
@@ -2171,15 +2523,25 @@ function createTestTeam(isSilent = false) {
     loadUserTeams();
 }
 
-// 🌟 ローカルテストチームを開く処理
+// ローカルテストチームを開く処理
 function selectLocalTestTeam() {
-    isLocalTestTeam = true;
+    currentTeamMode = 'tutorial';
     currentTeamId = 'local-test-team';
-    const localUid = currentUser ? currentUser.uid : "local_user";
+    const localUid = getCurrentUid();
 
-    const localDataStr = localStorage.getItem('baseball_test_team_data');
+    const localDataStr = localStorage.getItem(TEST_TEAM_KEY);
     if (!localDataStr) return;
     const data = JSON.parse(localDataStr);
+
+    // 未ログイン時に作ったデータをログイン後に開いた場合でも、GM/管理者ロールがそのまま効くよう補正
+    const savedAdmins = data.admins || [];
+    if (savedAdmins.length > 0 && !savedAdmins.includes(localUid)) {
+        data.admins = [localUid];
+        if (data.owner !== "dummy_owner") {
+            data.owner = localUid;
+        }
+        localStorage.setItem(TEST_TEAM_KEY, JSON.stringify(data));
+    }
 
     currentTeamAdmins = data.admins || [];
 
@@ -2193,10 +2555,11 @@ function selectLocalTestTeam() {
     const modalOverlay = document.getElementById('modal-overlay');
     const manageBtn = document.getElementById('manage-members-btn');
     const roleSimulator = document.getElementById('local-role-simulator');
-    const inviteCard = document.getElementById('invite-id-card'); // 🌟 追加
+    const inviteCard = document.getElementById('invite-id-card');
 
     if (roleSimulator) roleSimulator.classList.remove('hidden');
-    if (inviteCard) inviteCard.style.display = 'none'; // 🌟 追加：テストチームでは招待IDを隠す
+    if (inviteCard) inviteCard.classList.add('hidden');
+    updateTrialBanner();
 
     if(currentTeamAdmins.includes(localUid)){
         appScreen.classList.remove('viewer-mode');
@@ -2231,36 +2594,33 @@ function selectLocalTestTeam() {
     showScreen('main-app-screen');
 }
 
-// 🌟 追加：ローカルテストチームを削除する処理
 function deleteLocalTestTeam() {
     if(!confirm("お試し用のテストチームを削除しますか？\n（選手情報・成績データなど、すべて完全に消去されます）")) return;
-    localStorage.removeItem('baseball_test_team_data');
+    localStorage.removeItem(TEST_TEAM_KEY);
     loadUserTeams();
 }
 
-// 🌟 新規追加：テストチーム内の自分の権限を切り替える関数
 function changeLocalRole(role) {
-    const localDataStr = localStorage.getItem('baseball_test_team_data');
+    const localDataStr = localStorage.getItem(TEST_TEAM_KEY);
     if (!localDataStr) return;
     const data = JSON.parse(localDataStr);
     
-    const localUid = currentUser ? currentUser.uid : "local_user";
+    const localUid = getCurrentUid();
 
     if (role === 'GM') {
         data.owner = localUid;
         data.admins = [localUid];
         alert("あなたの権限を「GM（最高権限）」に変更しました。\nすべての編集や削除が可能です。");
     } else if (role === 'Admin') {
-        data.owner = "dummy_owner"; // GMではない
+        data.owner = "dummy_owner";
         data.admins = [localUid];
         alert("あなたの権限を「管理者」に変更しました。\n編集は可能ですが、メンバー管理など一部操作が制限されます。");
     } else if (role === 'Member') {
         data.owner = "dummy_owner";
-        data.admins = []; // 管理者ではない
+        data.admins = [];
         alert("あなたの権限を「閲覧のみ（一般メンバー）」に変更しました。\nスコアの閲覧のみ可能で、追加・編集ボタンは非表示（または無効化）になります。");
     }
 
-    // 変更を保存して画面をリロード
-    localStorage.setItem('baseball_test_team_data', JSON.stringify(data));
+    localStorage.setItem(TEST_TEAM_KEY, JSON.stringify(data));
     selectLocalTestTeam();
 }
