@@ -112,6 +112,12 @@ function updateTrialBanner() {
     }
 }
 
+function formatRate(num) {
+    if (num === null || num < 0 || isNaN(num)) return ".000";
+    if (num >= 1) return num.toFixed(3);
+    return num.toFixed(3).replace(/^0\./, '.');
+}
+
 /**
  * 🌟 セキュリティ対策（XSS防止）
  */
@@ -1849,7 +1855,11 @@ function openAtBatInput(lineIdx, atBatIdx, targetInning) {
         ? { result: "", rbi: 0, runs: 0, steal: 0, inning: defaultInning }
         : (item.results[atBatIdx] || { result: "", rbi: 0, runs: 0, steal: 0, inning: defaultInning }); 
 
-    const resultOptions = ['', '単打', '二塁打', '三塁打', '本塁打', '四死球', '三振', '内野ゴロ', '内野フライ', '外野フライ', 'エラー出塁', '犠打・犠飛'];
+    // 🌟 案B：犠打と犠飛を分割（過去データの「犠打・犠飛」が残っている場合も表示互換を維持）
+    const resultOptions = ['', '単打', '二塁打', '三塁打', '本塁打', '四死球', '三振', '内野ゴロ', '内野フライ', '外野フライ', 'エラー出塁', '犠打', '犠飛'];
+    if (currentRes.result === '犠打・犠飛') {
+        resultOptions.push('犠打・犠飛');
+    }
     
     let titleText = viewMode === 'paper' ? `【${currentRes.inning}回】 ${pName}` : `第${atBatIdx+1}打席: ${pName}`;
 
@@ -2260,9 +2270,10 @@ function showHelpModal(pageId) {
             title: "成績の使い方",
             content: `
                 <div class="help-content-modal">
-                    <p>・「終了済」になった試合のデータから、<strong>個人の打撃成績と投手成績を自動で計算</strong>して表示します。</p>
+                    <p>・「終了済」になった試合のデータから、<strong>個人の打撃成績（出塁率・OPS含む）と投手成績を自動で計算</strong>して表示します。</p>
                     <p>・「表示年」のプルダウンで年ごとの成績に絞り込めます。</p>
-                    <p>・表の項目名（打率・本塁打・奪三振など）をタップすると、その項目の成績が良い順に並び替えできます。</p>
+                    <p>・表の項目名（打率・OPS・本塁打・奪三振など）をタップすると、その項目の成績が良い順に並び替えできます。</p>
+                    <p>・通常チームでは<strong>「シーズン総括レポート (PDF出力)」</strong>から、部門別タイトル表彰と成績一覧をまとめたPDFを出力できます。</p>
                     <p>・投手の「防御率」は、試合全体の失点ではなく、投手成績で入力した<strong>「自責点」</strong>をもとに計算されます。</p>
                 </div>`
         }
@@ -2320,6 +2331,8 @@ const battingDefaultSortDir = {
     number: "asc",
     name: "asc",
     avg: "desc",
+    obp: "desc",
+    ops: "desc",
     games: "desc",
     pa: "desc",
     ab: "desc",
@@ -2362,40 +2375,31 @@ function sortStats(type, key) {
     renderStatsPage();
 }
 
-function renderStatsPage() {
-    const statsContainer = document.querySelector('#stats-page .card');
-    if (!statsContainer) return;
-
-    // 🌟 再描画前の横スクロール位置を記憶しておく
-    const prevBattingContainer = document.getElementById('batting-stats-table-container');
-    const prevPitchingContainer = document.getElementById('pitching-stats-table-container');
-    const savedBattingScrollLeft = prevBattingContainer ? prevBattingContainer.scrollLeft : 0;
-    const savedPitchingScrollLeft = prevPitchingContainer ? prevPitchingContainer.scrollLeft : 0;
-
+// 🌟 成績集計の共通ロジック（画面表示・PDF出力で共用）
+function calculateStatsData(year) {
     const finishedGames = games.filter(g => g.isFinished);
     const years = [...new Set(finishedGames.map(g => g.date.substring(0, 4)))].sort((a, b) => b - a);
+    const targetGames = finishedGames.filter(g => year === "all" || g.date.substring(0, 4) === year);
 
-    let yearOptionsHtml = `<option value="all" ${currentStatsYear === 'all' ? 'selected' : ''}>通算</option>`;
-    years.forEach(y => { yearOptionsHtml += `<option value="${y}" ${currentStatsYear === String(y) ? 'selected' : ''}>${y}年</option>`; });
+    let wins = 0, losses = 0, draws = 0;
+    targetGames.forEach(g => {
+        if (g.score.us > g.score.them) wins++;
+        else if (g.score.us < g.score.them) losses++;
+        else draws++;
+    });
 
-    const filterHtml = `
-        <div class="filter-container">
-            <label class="filter-label">表示年:</label>
-            <select id="stats-year-select" class="filter-select" onchange="changeStatsYear(this.value)">${yearOptionsHtml}</select>
-        </div>
-    `;
-
-    const targetGames = finishedGames.filter(g => currentStatsYear === "all" || g.date.substring(0, 4) === currentStatsYear);
     const playerStats = {};
     const pitcherStats = {};
     players.forEach(p => {
         playerStats[p.id] = {
+            id: p.id,
             name: p.name,
             furigana: p.furigana || p.name,
             number: p.number === "無" ? "-" : p.number,
-            games: 0, pa: 0, ab: 0, hits: 0, hr: 0, rbi: 0, runs: 0, sb: 0, bb: 0, so: 0
+            games: 0, pa: 0, ab: 0, hits: 0, tb: 0, hr: 0, rbi: 0, runs: 0, sb: 0, bb: 0, so: 0, sf: 0
         };
         pitcherStats[p.id] = {
+            id: p.id,
             name: p.name,
             furigana: p.furigana || p.name,
             number: p.number === "無" ? "-" : p.number,
@@ -2409,25 +2413,33 @@ function renderStatsPage() {
                 const pid = item.playerId;
                 if (!pid || !playerStats[pid]) return;
                 let playedInGame = false;
-                item.results.forEach(res => {
+                (item.results || []).forEach(res => {
                     if (!res || !res.result) return;
                     playedInGame = true;
-                    playerStats[pid].pa++; 
-                    playerStats[pid].rbi += (res.rbi || 0); 
-                    playerStats[pid].runs += (res.runs || 0); 
+                    playerStats[pid].pa++;
+                    playerStats[pid].rbi += (res.rbi || 0);
+                    playerStats[pid].runs += (res.runs || 0);
                     playerStats[pid].sb += (res.steal || 0);
                     const r = res.result;
-                    if (['単打', '二塁打', '三塁打', '本塁打'].includes(r)) {
-                        playerStats[pid].ab++; playerStats[pid].hits++; 
-                        if (r === '本塁打') playerStats[pid].hr++;
+                    if (r === '単打') {
+                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 1;
+                    } else if (r === '二塁打') {
+                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 2;
+                    } else if (r === '三塁打') {
+                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 3;
+                    } else if (r === '本塁打') {
+                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 4; playerStats[pid].hr++;
                     } else if (['三振', '内野ゴロ', '内野フライ', '外野フライ', 'エラー出塁'].includes(r)) {
-                        playerStats[pid].ab++; 
+                        playerStats[pid].ab++;
                         if (r === '三振') playerStats[pid].so++;
                     } else if (r === '四死球') {
-                        playerStats[pid].bb++; 
+                        playerStats[pid].bb++;
+                    } else if (r === '犠飛') {
+                        playerStats[pid].sf++;
                     }
+                    // ※「犠打」および旧データ「犠打・犠飛」は打席(pa)のみ加算し、打数・犠飛の分母には含めない
                 });
-                if (playedInGame) playerStats[pid].games++; 
+                if (playedInGame) playerStats[pid].games++;
             });
         }
         if (g.pitchers) {
@@ -2436,7 +2448,7 @@ function renderStatsPage() {
                 if (!pid || !pitcherStats[pid]) return;
                 pitcherStats[pid].games++;
                 pitcherStats[pid].outs += (parseInt(item.innings) || 0) * 3 + (parseInt(item.outs) || 0);
-                pitcherStats[pid].hits += (parseInt(item.hits) || 0); 
+                pitcherStats[pid].hits += (parseInt(item.hits) || 0);
                 pitcherStats[pid].er += (parseInt(item.er) || 0);
                 pitcherStats[pid].so += (parseInt(item.so) || 0);
                 pitcherStats[pid].bb += (parseInt(item.bb) || 0);
@@ -2446,12 +2458,31 @@ function renderStatsPage() {
 
     let bStatsArray = Object.values(playerStats).map(s => {
         if (s.ab > 0) {
-            let avgNum = s.hits / s.ab;
-            s.avg = avgNum === 1 ? "1.000" : avgNum.toFixed(3).replace(/^0\./, '.'); 
-            s.avgNum = avgNum;
+            s.avgNum = s.hits / s.ab;
+            s.avg = formatRate(s.avgNum);
+            s.slgNum = s.tb / s.ab;
         } else {
+            s.avgNum = -1;
             s.avg = ".000";
-            s.avgNum = -1; // 打数0の選手は打率順で末尾に配置
+            s.slgNum = -1;
+        }
+
+        const obpDenom = s.ab + s.bb + s.sf;
+        if (obpDenom > 0) {
+            s.obpNum = (s.hits + s.bb) / obpDenom;
+            s.obp = formatRate(s.obpNum);
+        } else {
+            s.obpNum = -1;
+            s.obp = ".000";
+        }
+
+        if (obpDenom > 0) {
+            const slgVal = s.slgNum >= 0 ? s.slgNum : 0;
+            s.opsNum = s.obpNum + slgVal;
+            s.ops = formatRate(s.opsNum);
+        } else {
+            s.opsNum = -1;
+            s.ops = ".000";
         }
         return s;
     });
@@ -2465,13 +2496,51 @@ function renderStatsPage() {
         return s;
     });
 
-    if (currentStatsYear !== "all") {
+    if (year !== "all") {
         bStatsArray = bStatsArray.filter(s => s.games > 0);
         pStatsArray = pStatsArray.filter(s => s.games > 0);
     } else {
         bStatsArray = bStatsArray.filter(s => s.pa > 0 || s.games > 0);
         pStatsArray = pStatsArray.filter(s => s.outs > 0 || s.games > 0);
     }
+
+    return {
+        years,
+        targetGames,
+        teamRecord: { wins, losses, draws, total: targetGames.length },
+        bStatsArray,
+        pStatsArray
+    };
+}
+
+function renderStatsPage() {
+    const statsContainer = document.querySelector('#stats-page .card');
+    if (!statsContainer) return;
+
+    // 🌟 再描画前の横スクロール位置を記憶しておく
+    const prevBattingContainer = document.getElementById('batting-stats-table-container');
+    const prevPitchingContainer = document.getElementById('pitching-stats-table-container');
+    const savedBattingScrollLeft = prevBattingContainer ? prevBattingContainer.scrollLeft : 0;
+    const savedPitchingScrollLeft = prevPitchingContainer ? prevPitchingContainer.scrollLeft : 0;
+
+    const { years, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
+
+    let yearOptionsHtml = `<option value="all" ${currentStatsYear === 'all' ? 'selected' : ''}>通算</option>`;
+    years.forEach(y => { yearOptionsHtml += `<option value="${y}" ${currentStatsYear === String(y) ? 'selected' : ''}>${y}年</option>`; });
+
+    const filterHtml = `
+        <div class="filter-container">
+            <label class="filter-label">表示年:</label>
+            <select id="stats-year-select" class="filter-select" onchange="changeStatsYear(this.value)">${yearOptionsHtml}</select>
+        </div>
+    `;
+
+    // 🌟 通常チーム（クラウド）限定でPDF出力ボタンを表示（一般メンバーも利用可能）
+    const pdfActionHtml = (currentTeamMode === 'cloud') ? `
+        <div class="stats-pdf-action">
+            <button class="btn-pdf-report" onclick="showPdfReportModal()">📄 シーズン総括レポート (PDF出力)</button>
+        </div>
+    ` : "";
 
     // 🌟 打撃成績の動的ソート
     bStatsArray.sort((a, b) => {
@@ -2483,21 +2552,22 @@ function renderStatsPage() {
             const aEmpty = a.number === "-";
             const bEmpty = b.number === "-";
             if (aEmpty && bEmpty) diff = 0;
-            else if (aEmpty) return 1; // 背番なしは常に下
+            else if (aEmpty) return 1;
             else if (bEmpty) return -1;
             else diff = (parseFloat(a.number) - parseFloat(b.number)) * mult;
         } else if (key === "name") {
             diff = a.furigana.localeCompare(b.furigana, "ja") * mult;
-        } else if (key === "avg") {
-            if (a.avgNum === -1 && b.avgNum === -1) diff = 0;
-            else if (a.avgNum === -1) return 1; // 打数0は常に下
-            else if (b.avgNum === -1) return -1;
-            else diff = (a.avgNum - b.avgNum) * mult;
+        } else if (key === "avg" || key === "obp" || key === "ops") {
+            const numKey = key + "Num";
+            if (a[numKey] === -1 && b[numKey] === -1) diff = 0;
+            else if (a[numKey] === -1) return 1;
+            else if (b[numKey] === -1) return -1;
+            else diff = (a[numKey] - b[numKey]) * mult;
         } else {
             diff = ((a[key] || 0) - (b[key] || 0)) * mult;
         }
 
-        // 同値の場合は打率が高い順 → 打席が多い順で並べる
+        // 同値の場合は打率が高い順 → 打席が多い順
         if (diff !== 0) return diff;
         if (b.avgNum !== a.avgNum) return b.avgNum - a.avgNum;
         return b.pa - a.pa;
@@ -2513,21 +2583,21 @@ function renderStatsPage() {
             const aEmpty = a.number === "-";
             const bEmpty = b.number === "-";
             if (aEmpty && bEmpty) diff = 0;
-            else if (aEmpty) return 1; // 背番なしは常に下
+            else if (aEmpty) return 1;
             else if (bEmpty) return -1;
             else diff = (parseFloat(a.number) - parseFloat(b.number)) * mult;
         } else if (key === "name") {
             diff = a.furigana.localeCompare(b.furigana, "ja") * mult;
         } else if (key === "era") {
             if (a.eraNum === null && b.eraNum === null) diff = 0;
-            else if (a.eraNum === null) return 1; // 投球回0は常に下
+            else if (a.eraNum === null) return 1;
             else if (b.eraNum === null) return -1;
             else diff = (a.eraNum - b.eraNum) * mult;
         } else {
             diff = ((a[key] || 0) - (b[key] || 0)) * mult;
         }
 
-        // 同値の場合は防御率が低い順 → 投球回が多い順で並べる
+        // 同値の場合は防御率が低い順 → 投球回が多い順
         if (diff !== 0) return diff;
         const eraA = a.eraNum === null ? 999 : a.eraNum;
         const eraB = b.eraNum === null ? 999 : b.eraNum;
@@ -2535,7 +2605,6 @@ function renderStatsPage() {
         return b.outs - a.outs;
     });
 
-    // ソート可能な見出しセルを生成するヘルパー
     const renderSortableTh = (type, key, label, extraClass = "") => {
         const currentSort = type === "batting" ? battingSort : pitchingSort;
         const isActive = currentSort.key === key;
@@ -2548,6 +2617,8 @@ function renderStatsPage() {
         { key: "number", label: "背番" },
         { key: "name", label: "氏名", extraClass: "th-left" },
         { key: "avg", label: "打率" },
+        { key: "obp", label: "出塁率" },
+        { key: "ops", label: "OPS" },
         { key: "games", label: "試合" },
         { key: "pa", label: "打席" },
         { key: "ab", label: "打数" },
@@ -2572,7 +2643,7 @@ function renderStatsPage() {
         { key: "bb", label: "四死球" }
     ];
 
-    let html = filterHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
+    let html = filterHtml + pdfActionHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
     html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
     html += `
         <div id="batting-stats-table-container" class="table-container">
@@ -2583,7 +2654,7 @@ function renderStatsPage() {
                 <tbody>
                 ${bStatsArray.map(s => {
                     const safeName = escapeHTML(s.name);
-                    return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td></tr>`;
+                    return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.obp}</td><td class="td-highlight-ops">${s.ops}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td></tr>`;
                 }).join('')}
                 </tbody>
             </table>
@@ -2619,6 +2690,325 @@ function renderStatsPage() {
 
     const newPitchingContainer = document.getElementById('pitching-stats-table-container');
     if (newPitchingContainer) newPitchingContainer.scrollLeft = savedPitchingScrollLeft;
+}
+
+/**
+ * 🌟 シーズン総括レポート（PDF出力）機能
+ */
+function showPdfReportModal() {
+    if (currentTeamMode !== 'cloud') return;
+
+    const { targetGames } = calculateStatsData(currentStatsYear);
+    if (targetGames.length === 0) {
+        return alert("出力対象の終了済み試合がありません。\n試合スコアボードで「この試合を終了とする」にチェックを入れて保存してください。");
+    }
+
+    const yearLabel = currentStatsYear === 'all' ? '通算' : `${currentStatsYear}年`;
+    const gameCount = targetGames.length;
+    const suggestedPa = gameCount * 2;
+    const suggestedIp = gameCount;
+
+    document.getElementById('modal-title').innerText = "シーズン総括レポート (PDF出力)";
+    document.getElementById('modal-body').innerHTML = `
+        <div class="edit-form">
+            <div class="pdf-modal-info">
+                出力対象：${yearLabel}（終了済み ${gameCount}試合）
+            </div>
+            <p class="help-text">タイトル表彰（首位打者・最高OPS・最優秀防御率）の規定条件を指定できます。条件を設けない場合は「0」のままにしてください。</p>
+
+            <label>規定打席（首位打者・最高OPSの対象）:</label>
+            <input type="number" id="pdf-min-pa" class="pdf-setting-input" min="0" step="1" value="0" placeholder="0（条件なし）">
+            <p class="help-text-small">※目安：試合数×2 ＝ ${suggestedPa}打席（0なら条件なし）</p>
+
+            <label>規定投球回（最優秀防御率の対象）:</label>
+            <input type="number" id="pdf-min-ip" class="pdf-setting-input" min="0" step="1" value="0" placeholder="0（条件なし）">
+            <p class="help-text-small">※目安：試合数×1 ＝ ${suggestedIp}回（0なら条件なし）</p>
+
+            <div class="pdf-hint-box">
+                <strong>【PDFの保存方法】</strong><br>
+                ・<strong>PC：</strong>印刷画面の送信先で「PDFに保存」を選択してください。<br>
+                ・<strong>iPhone：</strong>プリント画面のプレビューを2本指で拡大（または共有ボタン）するとPDFとして保存・LINE送信できます。
+            </div>
+
+            <div class="modal-btns mt-10">
+                <button class="btn-save bg-blue" onclick="executePdfReport()">📄 PDF出力（印刷画面を開く）</button>
+                <button class="btn-edit-mode bg-gray" onclick="closeModal()">キャンセル</button>
+            </div>
+        </div>
+    `;
+    document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+function getAwardWinners(list, valueGetter, isHigherBetter, filterFn, formatter) {
+    const candidates = list.filter(filterFn);
+    if (candidates.length === 0) return null;
+
+    let bestVal = valueGetter(candidates[0]);
+    candidates.forEach(item => {
+        const val = valueGetter(item);
+        if (isHigherBetter ? val > bestVal : val < bestVal) {
+            bestVal = val;
+        }
+    });
+
+    // 浮動小数点の微小な誤差を考慮して同率1位を全員抽出
+    const winners = candidates.filter(item => Math.abs(valueGetter(item) - bestVal) < 1e-9);
+    return {
+        names: winners.map(w => w.name),
+        valueText: formatter(bestVal, winners[0])
+    };
+}
+
+function executePdfReport() {
+    if (currentTeamMode !== 'cloud') return;
+
+    const minPaInput = document.getElementById('pdf-min-pa');
+    const minIpInput = document.getElementById('pdf-min-ip');
+    const minPa = Math.max(0, parseInt(minPaInput ? minPaInput.value : 0, 10) || 0);
+    const minIp = Math.max(0, parseFloat(minIpInput ? minIpInput.value : 0) || 0);
+    const minOuts = Math.round(minIp * 3);
+
+    const { teamRecord, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
+
+    // レポート用テーブルは打率順・防御率順で綺麗に整列
+    const reportBatting = [...bStatsArray].sort((a, b) => {
+        if (a.avgNum === -1 && b.avgNum === -1) return b.pa - a.pa;
+        if (a.avgNum === -1) return 1;
+        if (b.avgNum === -1) return -1;
+        if (b.avgNum !== a.avgNum) return b.avgNum - a.avgNum;
+        return b.pa - a.pa;
+    });
+
+    const reportPitching = [...pStatsArray].sort((a, b) => {
+        if (a.eraNum === null && b.eraNum === null) return b.outs - a.outs;
+        if (a.eraNum === null) return 1;
+        if (b.eraNum === null) return -1;
+        if (a.eraNum !== b.eraNum) return a.eraNum - b.eraNum;
+        return b.outs - a.outs;
+    });
+
+    // 🌟 タイトル表彰9部門（打撃6＋投手3）を算出
+    const awards = [
+        {
+            title: "👑 首位打者",
+            type: "batter",
+            result: getAwardWinners(
+                bStatsArray,
+                s => s.avgNum,
+                true,
+                s => s.ab > 0 && s.pa >= minPa,
+                val => formatRate(val)
+            )
+        },
+        {
+            title: "🔥 最高OPS",
+            type: "batter",
+            result: getAwardWinners(
+                bStatsArray,
+                s => s.opsNum,
+                true,
+                s => s.opsNum >= 0 && s.pa >= minPa,
+                val => formatRate(val)
+            )
+        },
+        {
+            title: "🏏 最多安打",
+            type: "batter",
+            result: getAwardWinners(
+                bStatsArray,
+                s => s.hits,
+                true,
+                s => s.hits > 0,
+                val => `${val}安打`
+            )
+        },
+        {
+            title: "🚀 本塁打王",
+            type: "batter",
+            result: getAwardWinners(
+                bStatsArray,
+                s => s.hr,
+                true,
+                s => s.hr > 0,
+                val => `${val}本`
+            )
+        },
+        {
+            title: "💥 打点王",
+            type: "batter",
+            result: getAwardWinners(
+                bStatsArray,
+                s => s.rbi,
+                true,
+                s => s.rbi > 0,
+                val => `${val}打点`
+            )
+        },
+        {
+            title: "⚡ 盗塁王",
+            type: "batter",
+            result: getAwardWinners(
+                bStatsArray,
+                s => s.sb,
+                true,
+                s => s.sb > 0,
+                val => `${val}盗塁`
+            )
+        },
+        {
+            title: "🛡️ 最優秀防御率",
+            type: "pitcher",
+            result: getAwardWinners(
+                pStatsArray,
+                s => s.eraNum,
+                false,
+                s => s.eraNum !== null && s.outs > 0 && s.outs >= minOuts,
+                val => val.toFixed(2)
+            )
+        },
+        {
+            title: "💨 最多奪三振",
+            type: "pitcher",
+            result: getAwardWinners(
+                pStatsArray,
+                s => s.so,
+                true,
+                s => s.so > 0,
+                val => `${val}奪三振`
+            )
+        },
+        {
+            title: "⚾ 最多投球回",
+            type: "pitcher",
+            result: getAwardWinners(
+                pStatsArray,
+                s => s.outs,
+                true,
+                s => s.outs > 0,
+                (_val, sample) => `${sample.ipDisplay}回`
+            )
+        }
+    ];
+
+    const teamName = document.getElementById('team-name-input')?.value || document.getElementById('current-team-display')?.innerText || "マイチーム";
+    const safeTeamName = escapeHTML(teamName);
+    const reportTitle = currentStatsYear === 'all' ? '通算 成績総括レポート' : `${currentStatsYear}年 シーズン総括レポート`;
+
+    const today = new Date();
+    const dateStr = `${today.getFullYear()}/${String(today.getMonth() + 1).padStart(2, '0')}/${String(today.getDate()).padStart(2, '0')}`;
+
+    const decidedGames = teamRecord.wins + teamRecord.losses;
+    const winRateText = decidedGames > 0 ? formatRate(teamRecord.wins / decidedGames) : ".000";
+
+    const awardsHtml = awards.map(a => {
+        const cardClass = a.type === 'pitcher' ? 'print-award-card pitcher-award' : 'print-award-card';
+        if (!a.result) {
+            return `
+                <div class="${cardClass}">
+                    <div class="print-award-label">${a.title}</div>
+                    <div class="print-award-none">該当者なし</div>
+                </div>
+            `;
+        }
+        const safeWinners = a.result.names.map(n => escapeHTML(n)).join(' / ');
+        return `
+            <div class="${cardClass}">
+                <div class="print-award-label">${a.title}</div>
+                <div class="print-award-winner">${safeWinners}</div>
+                <div class="print-award-value">${escapeHTML(a.result.valueText)}</div>
+            </div>
+        `;
+    }).join('');
+
+    const regPaText = minPa > 0 ? `${minPa}打席以上` : "条件なし";
+    const regIpText = minIp > 0 ? `${minIp}回以上` : "条件なし";
+
+    const battingRowsHtml = reportBatting.length > 0 ? reportBatting.map(s => `
+        <tr>
+            <td>${s.number}</td>
+            <td class="print-name-cell">${escapeHTML(s.name)}</td>
+            <td><strong>${s.avg}</strong></td>
+            <td>${s.obp}</td>
+            <td><strong>${s.ops}</strong></td>
+            <td>${s.games}</td>
+            <td>${s.pa}</td>
+            <td>${s.ab}</td>
+            <td>${s.hits}</td>
+            <td>${s.hr}</td>
+            <td>${s.rbi}</td>
+            <td>${s.runs}</td>
+            <td>${s.sb}</td>
+            <td>${s.bb}</td>
+            <td>${s.so}</td>
+        </tr>
+    `).join('') : `<tr><td colspan="15">打撃記録がありません。</td></tr>`;
+
+    const pitchingTableHtml = reportPitching.length > 0 ? `
+        <table class="print-table pitcher-table">
+            <thead>
+                <tr>
+                    <th>背番</th><th>氏名</th><th>防御率</th><th>登板</th><th>投球回</th><th>被安打</th><th>自責点</th><th>奪三振</th><th>四死球</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${reportPitching.map(s => `
+                    <tr>
+                        <td>${s.number}</td>
+                        <td class="print-name-cell">${escapeHTML(s.name)}</td>
+                        <td><strong>${s.era}</strong></td>
+                        <td>${s.games}</td>
+                        <td>${s.ipDisplay}</td>
+                        <td>${s.hits}</td>
+                        <td>${s.er}</td>
+                        <td>${s.so}</td>
+                        <td>${s.bb}</td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+    ` : `<p class="print-empty-text">投手記録がありません。</p>`;
+
+    const printArea = document.getElementById('print-report-area');
+    if (!printArea) return;
+
+    printArea.innerHTML = `
+        <div class="print-header">
+            <div>
+                <h1 class="print-team-name">${safeTeamName}</h1>
+                <p class="print-report-title">${reportTitle}</p>
+            </div>
+            <div class="print-meta">
+                <div class="print-team-record">戦績：${teamRecord.wins}勝 ${teamRecord.losses}敗 ${teamRecord.draws}分（勝率 ${winRateText}）</div>
+                <div>出力日：${dateStr}</div>
+            </div>
+        </div>
+
+        <div class="print-section-title">🏆 タイトル表彰</div>
+        <div class="print-awards-grid">${awardsHtml}</div>
+        <p class="print-regulation-note">※規定条件：首位打者・最高OPS＝${regPaText} ／ 最優秀防御率＝${regIpText}</p>
+
+        <div class="print-table-block">
+            <div class="print-section-title">⚾ 打撃成績一覧</div>
+            <table class="print-table">
+                <thead>
+                    <tr>
+                        <th>背番</th><th>氏名</th><th>打率</th><th>出塁率</th><th>OPS</th><th>試合</th><th>打席</th><th>打数</th><th>安打</th><th>本塁打</th><th>打点</th><th>得点</th><th>盗塁</th><th>四死球</th><th>三振</th>
+                    </tr>
+                </thead>
+                <tbody>${battingRowsHtml}</tbody>
+            </table>
+        </div>
+
+        <div class="print-table-block">
+            <div class="print-section-title pitcher-title">⚾ 投手成績一覧</div>
+            ${pitchingTableHtml}
+        </div>
+    `;
+
+    closeModal();
+    setTimeout(() => {
+        window.print();
+    }, 150);
 }
 
 function closeModal() {
