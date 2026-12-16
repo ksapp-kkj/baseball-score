@@ -2698,31 +2698,34 @@ function renderStatsPage() {
 function showPdfReportModal() {
     if (currentTeamMode !== 'cloud') return;
 
-    const { targetGames } = calculateStatsData(currentStatsYear);
-    if (targetGames.length === 0) {
+    const { years, targetGames: allFinishedGames } = calculateStatsData("all");
+    if (allFinishedGames.length === 0) {
         return alert("出力対象の終了済み試合がありません。\n試合スコアボードで「この試合を終了とする」にチェックを入れて保存してください。");
     }
 
-    const yearLabel = currentStatsYear === 'all' ? '通算' : `${currentStatsYear}年`;
-    const gameCount = targetGames.length;
-    const suggestedPa = gameCount * 2;
-    const suggestedIp = gameCount;
+    // 初期値は成績画面で選択中の年（該当がなければ通算）
+    const initialYear = (currentStatsYear === 'all' || years.includes(String(currentStatsYear))) ? currentStatsYear : 'all';
+    const yearOptionsHtml = `<option value="all" ${initialYear === 'all' ? 'selected' : ''}>通算</option>` +
+        years.map(y => `<option value="${y}" ${String(initialYear) === String(y) ? 'selected' : ''}>${y}年</option>`).join('');
 
     document.getElementById('modal-title').innerText = "シーズン総括レポート (PDF出力)";
     document.getElementById('modal-body').innerHTML = `
         <div class="edit-form">
-            <div class="pdf-modal-info">
-                出力対象：${yearLabel}（終了済み ${gameCount}試合）
-            </div>
+            <label>出力対象:</label>
+            <select id="pdf-target-year" class="pdf-setting-input" onchange="updatePdfReportModalInfo()">
+                ${yearOptionsHtml}
+            </select>
+
+            <div id="pdf-modal-game-count" class="pdf-modal-info"></div>
             <p class="help-text">タイトル表彰（首位打者・最高OPS・最優秀防御率）の規定条件を指定できます。条件を設けない場合は「0」のままにしてください。</p>
 
             <label>規定打席（首位打者・最高OPSの対象）:</label>
             <input type="number" id="pdf-min-pa" class="pdf-setting-input" min="0" step="1" value="0" placeholder="0（条件なし）">
-            <p class="help-text-small">※目安：試合数×2 ＝ ${suggestedPa}打席（0なら条件なし）</p>
+            <p id="pdf-pa-hint" class="help-text-small"></p>
 
             <label>規定投球回（最優秀防御率の対象）:</label>
             <input type="number" id="pdf-min-ip" class="pdf-setting-input" min="0" step="1" value="0" placeholder="0（条件なし）">
-            <p class="help-text-small">※目安：試合数×1 ＝ ${suggestedIp}回（0なら条件なし）</p>
+            <p id="pdf-ip-hint" class="help-text-small"></p>
 
             <div class="pdf-hint-box">
                 <strong>【PDFの保存方法】</strong><br>
@@ -2736,7 +2739,34 @@ function showPdfReportModal() {
             </div>
         </div>
     `;
+    updatePdfReportModalInfo();
     document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+// 🌟 モーダル内で出力対象を切り替えた時に試合数・規定目安を更新する
+function updatePdfReportModalInfo() {
+    const selectEl = document.getElementById('pdf-target-year');
+    if (!selectEl) return;
+
+    const selectedYear = selectEl.value;
+    const { targetGames } = calculateStatsData(selectedYear);
+    const yearLabel = selectedYear === 'all' ? '通算' : `${selectedYear}年`;
+    const gameCount = targetGames.length;
+
+    const countEl = document.getElementById('pdf-modal-game-count');
+    if (countEl) {
+        countEl.innerText = `出力対象：${yearLabel}（終了済み ${gameCount}試合）`;
+    }
+
+    const paHintEl = document.getElementById('pdf-pa-hint');
+    if (paHintEl) {
+        paHintEl.innerText = `※目安：試合数×2 ＝ ${gameCount * 2}打席（0なら条件なし）`;
+    }
+
+    const ipHintEl = document.getElementById('pdf-ip-hint');
+    if (ipHintEl) {
+        ipHintEl.innerText = `※目安：試合数×1 ＝ ${gameCount}回（0なら条件なし）`;
+    }
 }
 
 function getAwardWinners(list, valueGetter, isHigherBetter, filterFn, formatter) {
@@ -2762,13 +2792,17 @@ function getAwardWinners(list, valueGetter, isHigherBetter, filterFn, formatter)
 function executePdfReport() {
     if (currentTeamMode !== 'cloud') return;
 
+    const targetYear = document.getElementById('pdf-target-year')?.value || currentStatsYear;
     const minPaInput = document.getElementById('pdf-min-pa');
     const minIpInput = document.getElementById('pdf-min-ip');
     const minPa = Math.max(0, parseInt(minPaInput ? minPaInput.value : 0, 10) || 0);
     const minIp = Math.max(0, parseFloat(minIpInput ? minIpInput.value : 0) || 0);
     const minOuts = Math.round(minIp * 3);
 
-    const { teamRecord, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
+    const { targetGames, teamRecord, bStatsArray, pStatsArray } = calculateStatsData(targetYear);
+    if (targetGames.length === 0) {
+        return alert("選択した出力対象に終了済みの試合がありません。");
+    }
 
     // レポート用テーブルは打率順・防御率順で綺麗に整列
     const reportBatting = [...bStatsArray].sort((a, b) => {
@@ -2787,7 +2821,7 @@ function executePdfReport() {
         return b.outs - a.outs;
     });
 
-    // 🌟 タイトル表彰9部門（打撃6＋投手3）を算出
+    // タイトル表彰9部門（打撃6＋投手3）を算出
     const awards = [
         {
             title: "👑 首位打者",
@@ -2892,7 +2926,7 @@ function executePdfReport() {
 
     const teamName = document.getElementById('team-name-input')?.value || document.getElementById('current-team-display')?.innerText || "マイチーム";
     const safeTeamName = escapeHTML(teamName);
-    const reportTitle = currentStatsYear === 'all' ? '通算 成績総括レポート' : `${currentStatsYear}年 シーズン総括レポート`;
+    const reportTitle = targetYear === 'all' ? '通算 成績総括レポート' : `${targetYear}年 シーズン総括レポート`;
 
     const today = new Date();
     const dateStr = `${today.getFullYear()}/${String(today.getMonth() + 1).padStart(2, '0')}/${String(today.getDate()).padStart(2, '0')}`;
@@ -3010,6 +3044,7 @@ function executePdfReport() {
         window.print();
     }, 150);
 }
+
 
 function closeModal() {
     const modal = document.getElementById('modal-overlay');
