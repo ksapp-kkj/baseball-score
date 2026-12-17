@@ -1416,12 +1416,6 @@ button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-
     background-color: #ffffff;
 }
 
-/* 🌟 OPS列の強調スタイル */
-.td-highlight-ops {
-    font-weight: bold;
-    color: #e65100;
-}
-
 /* 🌟 成績画面：PDF出力ボタン用コンテナ */
 .stats-pdf-action {
     margin-bottom: 15px;
