@@ -152,9 +152,9 @@
                     <h3 class="mb-10 text-danger">🔧 権限シミュレーター</h3>
                     <p class="help-text mb-10">テストチーム内でのあなたの権限を変更し、他メンバーからの見え方をテストできます。</p>
                     <div class="flex-gap-8">
-                        <button class="btn-small-action bg-danger flex-1" onclick="changeLocalRole('GM')">GM</button>
+                        <button class="btn-small-action bg-blue flex-1" onclick="changeLocalRole('GM')">GM</button>
                         <button class="btn-small-action bg-blue flex-1" onclick="changeLocalRole('Admin')">管理者</button>
-                        <button class="btn-small-action bg-gray flex-1" onclick="changeLocalRole('Member')">一般(閲覧)</button>
+                        <button class="btn-small-action bg-blue flex-1" onclick="changeLocalRole('Member')">一般(閲覧)</button>
                     </div>
                 </div>
 
@@ -180,7 +180,7 @@
                     </div>
                     <datalist id="team-members-list"></datalist>
                 </div>
-
+                
                 <div class="list-header">
                     <h3>選手一覧</h3>
                     <button class="btn-add admin-only" onclick="showAddPlayerModal()">選手登録</button>
@@ -234,14 +234,14 @@
         </div>
     </div>
 
-    <!-- 🌟 追加：PDF出力（印刷）専用エリア -->
+    <!-- PDF直接生成用エリア -->
     <div id="print-report-area"></div>
 
     <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-auth-compat.js"></script>
-    
-    <!-- 🌟 追加：PDF直接生成用ライブラリ -->
+
+    <!-- PDF直接生成用ライブラリ -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     
