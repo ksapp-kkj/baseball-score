@@ -50,9 +50,22 @@ let currentGameForScore = null;
 let tempLineup = []; 
 let currentAtBatColumns = 5; 
 let currentStatsYear = "all"; 
-// 🌟 成績テーブルの並び替え状態（初期値は打率順・防御率順）
+// 成績テーブルの並び替え状態（初期値は打率順・防御率順）
 let battingSort = { key: "avg", dir: "desc" };
 let pitchingSort = { key: "era", dir: "asc" };
+
+// 規定値設定（チーム単位で保存：'none' | 'mult' | 'fixed'）と表示フィルタ状態
+let currentRegConfig = {
+    paMode: "none",
+    paMult: 0,
+    paFixed: 0,
+    ipMode: "none",
+    ipMult: 0,
+    ipFixed: 0
+};
+let includeUnqualifiedStats = false;
+let includeAssistantStats = false;
+
 let currentRecordYear = "all";
 let currentGameYear = "all"; 
 let tempParticipants = [];
@@ -116,6 +129,116 @@ function formatRate(num) {
     if (num === null || num < 0 || isNaN(num)) return ".000";
     if (num >= 1) return num.toFixed(3);
     return num.toFixed(3).replace(/^0\./, '.');
+}
+
+function normalizeRegulationMultiplier(val) {
+    const num = parseFloat(val);
+    if (isNaN(num) || num < 0) return 0;
+    return Math.round(num * 100) / 100;
+}
+
+function normalizeRegulationFixed(val) {
+    const num = parseInt(val, 10);
+    if (isNaN(num) || num < 0) return 0;
+    return num;
+}
+
+function resetRegulationState() {
+    currentRegConfig = {
+        paMode: "none",
+        paMult: 0,
+        paFixed: 0,
+        ipMode: "none",
+        ipMult: 0,
+        ipFixed: 0
+    };
+}
+
+// チームデータから規定設定を読み込む（旧フォーマットの互換性も維持）
+function syncRegulationState(data) {
+    if (!data) {
+        resetRegulationState();
+        return;
+    }
+    const paMult = normalizeRegulationMultiplier(data.reg_pa_mult);
+    const paFixed = normalizeRegulationFixed(data.reg_pa_fixed);
+    const ipMult = normalizeRegulationMultiplier(data.reg_ip_mult);
+    const ipFixed = normalizeRegulationFixed(data.reg_ip_fixed);
+
+    let paMode = data.reg_pa_mode;
+    if (!['none', 'mult', 'fixed'].includes(paMode)) {
+        paMode = paMult > 0 ? 'mult' : 'none';
+    }
+    if (paMode === 'mult' && paMult <= 0) paMode = 'none';
+    if (paMode === 'fixed' && paFixed <= 0) paMode = 'none';
+
+    let ipMode = data.reg_ip_mode;
+    if (!['none', 'mult', 'fixed'].includes(ipMode)) {
+        ipMode = ipMult > 0 ? 'mult' : 'none';
+    }
+    if (ipMode === 'mult' && ipMult <= 0) ipMode = 'none';
+    if (ipMode === 'fixed' && ipFixed <= 0) ipMode = 'none';
+
+    currentRegConfig = {
+        paMode,
+        paMult,
+        paFixed,
+        ipMode,
+        ipMult,
+        ipFixed
+    };
+}
+
+// 規定設定と試合数から実際の規定値（小数点以下切り捨て）と表示用ラベルを算出
+function calculateRegulationValues(gameCount, configOverride = null) {
+    const cfg = configOverride || currentRegConfig;
+
+    let paActive = false;
+    let minPa = 0;
+    let paShortLabel = "規定打席 なし";
+    let paDetailLabel = "条件なし";
+
+    if (cfg.paMode === 'mult' && cfg.paMult > 0) {
+        paActive = true;
+        minPa = Math.floor(gameCount * cfg.paMult + 1e-9);
+        paShortLabel = `規定打席 ${minPa}打席（×${cfg.paMult}）`;
+        paDetailLabel = `${minPa}打席以上（試合数 × ${cfg.paMult}・切り捨て）`;
+    } else if (cfg.paMode === 'fixed' && cfg.paFixed > 0) {
+        paActive = true;
+        minPa = cfg.paFixed;
+        paShortLabel = `規定打席 ${minPa}打席（固定）`;
+        paDetailLabel = `${minPa}打席以上（直接指定）`;
+    }
+
+    let ipActive = false;
+    let minIp = 0;
+    let ipShortLabel = "規定投球回 なし";
+    let ipDetailLabel = "条件なし";
+
+    if (cfg.ipMode === 'mult' && cfg.ipMult > 0) {
+        ipActive = true;
+        minIp = Math.floor(gameCount * cfg.ipMult + 1e-9);
+        ipShortLabel = `規定投球回 ${minIp}回（×${cfg.ipMult}）`;
+        ipDetailLabel = `${minIp}回以上（試合数 × ${cfg.ipMult}・切り捨て）`;
+    } else if (cfg.ipMode === 'fixed' && cfg.ipFixed > 0) {
+        ipActive = true;
+        minIp = cfg.ipFixed;
+        ipShortLabel = `規定投球回 ${minIp}回（固定）`;
+        ipDetailLabel = `${minIp}回以上（直接指定）`;
+    }
+
+    return {
+        hasRegulation: paActive || ipActive,
+        paActive,
+        ipActive,
+        minPa,
+        minIp,
+        minOuts: minIp * 3,
+        paShortLabel,
+        ipShortLabel,
+        paDetailLabel,
+        ipDetailLabel
+    };
 }
 
 /**
@@ -204,6 +327,9 @@ function goToLoginFromTrial(openRegister = false) {
     currentTeamAdmins = [];
     players = [];
     games = [];
+    resetRegulationState();
+    includeUnqualifiedStats = false;
+    includeAssistantStats = false;
     updateTrialBanner();
     showScreen('login-screen');
     if (openRegister) {
@@ -236,6 +362,12 @@ async function migrateTrialTeamIfNeeded(user) {
                 team_name: teamName,
                 manager_name: trialData.manager_name || "",
                 captain_name: trialData.captain_name || "",
+                reg_pa_mode: trialData.reg_pa_mode || "none",
+                reg_pa_mult: normalizeRegulationMultiplier(trialData.reg_pa_mult),
+                reg_pa_fixed: normalizeRegulationFixed(trialData.reg_pa_fixed),
+                reg_ip_mode: trialData.reg_ip_mode || "none",
+                reg_ip_mult: normalizeRegulationMultiplier(trialData.reg_ip_mult),
+                reg_ip_fixed: normalizeRegulationFixed(trialData.reg_ip_fixed),
                 owner: user.uid,
                 members: [user.uid],
                 admins: [user.uid],
@@ -552,6 +684,12 @@ async function createNewTeam() {
             team_name: teamName,
             manager_name: "",
             captain_name: "",
+            reg_pa_mode: "none",
+            reg_pa_mult: 0,
+            reg_pa_fixed: 0,
+            reg_ip_mode: "none",
+            reg_ip_mult: 0,
+            reg_ip_fixed: 0,
             owner: "local_user",
             members: ["local_user"],
             admins: ["local_user"],
@@ -567,6 +705,8 @@ async function createNewTeam() {
     try {
         await db.collection("teams").add({
             team_name: teamName, manager_name: "", captain_name: "",
+            reg_pa_mode: "none", reg_pa_mult: 0, reg_pa_fixed: 0,
+            reg_ip_mode: "none", reg_ip_mult: 0, reg_ip_fixed: 0,
             owner: currentUser.uid, members: [currentUser.uid], admins: [currentUser.uid],  
             players: [], games: []
         });
@@ -601,6 +741,8 @@ function copyTeamId() {
 async function selectTeam(teamId, teamName) {
     currentTeamMode = 'cloud';
     currentTeamId = teamId;
+    includeUnqualifiedStats = false;
+    includeAssistantStats = false;
     document.getElementById('current-team-display').innerText = teamName;
     const idDisplay = document.getElementById('team-id-display');
     if (idDisplay) {
@@ -639,9 +781,22 @@ async function selectTeam(teamId, teamName) {
 
             players = data.players || [];
             games = data.games || [];
-            document.getElementById('team-name-input').value = data.team_name || teamName;
-            document.getElementById('manager-name-input').value = data.manager_name || "";
-            document.getElementById('captain-name-input').value = data.captain_name || "";
+            const teamNameEl = document.getElementById('team-name-input');
+            const managerEl = document.getElementById('manager-name-input');
+            const captainEl = document.getElementById('captain-name-input');
+            if (teamNameEl) {
+                teamNameEl.value = data.team_name || teamName;
+                teamNameEl.defaultValue = teamNameEl.value;
+            }
+            if (managerEl) {
+                managerEl.value = data.manager_name || "";
+                managerEl.defaultValue = managerEl.value;
+            }
+            if (captainEl) {
+                captainEl.value = data.captain_name || "";
+                captainEl.defaultValue = captainEl.value;
+            }
+            syncRegulationState(data);
 
             if (currentGameForScore) {
                 const updatedGame = games.find(g => g.id === currentGameForScore.id);
@@ -666,6 +821,8 @@ async function selectTeam(teamId, teamName) {
 function selectTrialTeam() {
     currentTeamMode = 'trial';
     currentTeamId = 'local-trial-team';
+    includeUnqualifiedStats = false;
+    includeAssistantStats = false;
     const localUid = getCurrentUid();
 
     const trialDataStr = localStorage.getItem(TRIAL_TEAM_KEY);
@@ -692,9 +849,22 @@ function selectTrialTeam() {
 
     players = data.players || [];
     games = data.games || [];
-    document.getElementById('team-name-input').value = data.team_name || "";
-    document.getElementById('manager-name-input').value = data.manager_name || "";
-    document.getElementById('captain-name-input').value = data.captain_name || "";
+    const teamNameEl = document.getElementById('team-name-input');
+    const managerEl = document.getElementById('manager-name-input');
+    const captainEl = document.getElementById('captain-name-input');
+    if (teamNameEl) {
+        teamNameEl.value = data.team_name || "";
+        teamNameEl.defaultValue = teamNameEl.value;
+    }
+    if (managerEl) {
+        managerEl.value = data.manager_name || "";
+        managerEl.defaultValue = managerEl.value;
+    }
+    if (captainEl) {
+        captainEl.value = data.captain_name || "";
+        captainEl.defaultValue = captainEl.value;
+    }
+    syncRegulationState(data);
 
     if (currentGameForScore) {
         const updatedGame = games.find(g => g.id === currentGameForScore.id);
@@ -726,6 +896,9 @@ function backToMyPage() {
     currentTeamId = null;
     currentTeamAdmins = [];
     players = []; games = [];
+    resetRegulationState();
+    includeUnqualifiedStats = false;
+    includeAssistantStats = false;
     updateTrialBanner();
     updateMyPageModeUI();
     showScreen('mypage-screen');
@@ -833,25 +1006,33 @@ window.onload = function() {
         if (el) {
             el.addEventListener('change', async (e) => {
                 if (!checkAdmin()) { e.target.value = e.target.defaultValue; return; }
-                
+
+                const saveVal = e.target.value;
+
                 if (currentTeamMode === 'tutorial') {
-                    updateLocalTeamData(TEST_TEAM_KEY, field.key, e.target.value);
-                    if(field.key === 'team_name') document.getElementById('current-team-display').innerText = e.target.value;
-                    e.target.defaultValue = e.target.value;
+                    updateLocalTeamData(TEST_TEAM_KEY, field.key, saveVal);
+                    if (field.key === 'team_name') document.getElementById('current-team-display').innerText = saveVal;
+                    e.target.defaultValue = saveVal;
                     return;
                 }
 
                 if (currentTeamMode === 'trial') {
-                    updateLocalTeamData(TRIAL_TEAM_KEY, field.key, e.target.value);
-                    if(field.key === 'team_name') document.getElementById('current-team-display').innerText = e.target.value;
-                    e.target.defaultValue = e.target.value;
+                    updateLocalTeamData(TRIAL_TEAM_KEY, field.key, saveVal);
+                    if (field.key === 'team_name') document.getElementById('current-team-display').innerText = saveVal;
+                    e.target.defaultValue = saveVal;
                     return;
                 }
 
                 if (currentTeamId && currentTeamMode === 'cloud') {
-                    await db.collection("teams").doc(currentTeamId).update({ [field.key]: e.target.value });
-                    if(field.key === 'team_name') document.getElementById('current-team-display').innerText = e.target.value;
-                    e.target.defaultValue = e.target.value;
+                    try {
+                        await db.collection("teams").doc(currentTeamId).update({ [field.key]: saveVal });
+                        if (field.key === 'team_name') document.getElementById('current-team-display').innerText = saveVal;
+                        e.target.defaultValue = saveVal;
+                    } catch (err) {
+                        console.error("チーム設定の保存エラー:", err);
+                        alert("設定の保存に失敗しました。");
+                        e.target.value = e.target.defaultValue;
+                    }
                 }
             });
         }
@@ -2218,6 +2399,15 @@ function updateLocalTeamData(storageKey, key, value) {
     }
 }
 
+function updateLocalTeamFields(storageKey, fieldsObj) {
+    const localDataStr = localStorage.getItem(storageKey);
+    if (localDataStr) {
+        const data = JSON.parse(localDataStr);
+        Object.assign(data, fieldsObj);
+        localStorage.setItem(storageKey, JSON.stringify(data));
+    }
+}
+
 function showHelpModal(pageId) {
     const helpData = {
         login: {
@@ -2272,8 +2462,11 @@ function showHelpModal(pageId) {
                 <div class="help-content-modal">
                     <p>・「終了済」になった試合のデータから、<strong>個人の打撃成績（出塁率・OPS含む）と投手成績を自動で計算</strong>して表示します。</p>
                     <p>・「表示年」のプルダウンで年ごとの成績に絞り込めます。</p>
+                    <p>・管理者は<strong>「⚙️ 規定値設定」</strong>から、規定打席・規定投球回を「試合数 × 倍率（切り捨て）」または「直接指定（固定値）」で設定できます。</p>
+                    <p>・規定値が設定されている場合、初期状態では規定到達者のみ表示されます。<strong>「規定未到達者も含む」</strong>にチェックを入れると全員を確認できます。</p>
+                    <p>・<strong>「👤 助っ人：含めない／含める」</strong>ボタンで、助っ人（背番号100番以上）の表示を切り替えられます（初期は非表示）。</p>
                     <p>・表の項目名（打率・OPS・本塁打・奪三振など）をタップすると、その項目の成績が良い順に並び替えできます。</p>
-                    <p>・通常チームでは<strong>「シーズン総括レポート (PDF出力)」</strong>から、部門別タイトル表彰と成績一覧をまとめたPDFを出力できます。</p>
+                    <p>・通常チームでは<strong>「シーズン総括レポート (PDF出力)」</strong>から、部門別タイトル表彰（規定適用）と全選手の成績一覧をまとめたPDFを出力できます。</p>
                     <p>・投手の「防御率」は、試合全体の失点ではなく、投手成績で入力した<strong>「自責点」</strong>をもとに計算されます。</p>
                 </div>`
         }
@@ -2324,6 +2517,159 @@ function updateTeamRecord() {
 function changeStatsYear(year) {
     currentStatsYear = year;
     renderStatsPage();
+}
+
+function toggleIncludeUnqualified(checked) {
+    includeUnqualifiedStats = !!checked;
+    renderStatsPage();
+}
+
+function toggleIncludeAssistantStats() {
+    includeAssistantStats = !includeAssistantStats;
+    renderStatsPage();
+}
+
+/**
+ * 🌟 規定値設定モーダル（成績ナビゲーション・管理者限定）
+ */
+function showRegulationModal() {
+    if (!checkAdmin()) return;
+
+    const cfg = currentRegConfig;
+
+    document.getElementById('modal-title').innerText = "規定値設定（成績・表彰）";
+    document.getElementById('modal-body').innerHTML = `
+        <div class="edit-form">
+            <p class="help-text">成績画面の絞り込みやPDFタイトル表彰に適用する規定条件を設定します（管理者のみ変更可能）。</p>
+
+            <div class="reg-setting-block">
+                <p class="reg-setting-title">🏏 規定打席（打撃成績・首位打者・最高OPS）</p>
+                <select id="modal-reg-pa-mode" onchange="updateRegulationModalUI()">
+                    <option value="none" ${cfg.paMode === 'none' ? 'selected' : ''}>規定なし</option>
+                    <option value="mult" ${cfg.paMode === 'mult' ? 'selected' : ''}>試合数 × 倍率（切り捨て）</option>
+                    <option value="fixed" ${cfg.paMode === 'fixed' ? 'selected' : ''}>打席数を直接指定（固定）</option>
+                </select>
+                <div id="modal-reg-pa-mult-wrap" class="reg-input-row">
+                    <span class="reg-prefix">試合数 ×</span>
+                    <input type="number" inputmode="decimal" id="modal-reg-pa-mult" class="reg-mult-input" min="0" step="0.1" value="${cfg.paMult || ''}" placeholder="例: 2.1" oninput="updateRegulationModalPreview()">
+                </div>
+                <div id="modal-reg-pa-fixed-wrap" class="reg-input-row">
+                    <input type="number" inputmode="numeric" id="modal-reg-pa-fixed" class="reg-mult-input" min="0" step="1" value="${cfg.paFixed || ''}" placeholder="例: 15" oninput="updateRegulationModalPreview()">
+                    <span class="reg-unit">打席以上</span>
+                </div>
+            </div>
+
+            <div class="reg-setting-block pitcher-block">
+                <p class="reg-setting-title">⚾ 規定投球回（投手成績・最優秀防御率）</p>
+                <select id="modal-reg-ip-mode" onchange="updateRegulationModalUI()">
+                    <option value="none" ${cfg.ipMode === 'none' ? 'selected' : ''}>規定なし</option>
+                    <option value="mult" ${cfg.ipMode === 'mult' ? 'selected' : ''}>試合数 × 倍率（切り捨て）</option>
+                    <option value="fixed" ${cfg.ipMode === 'fixed' ? 'selected' : ''}>投球回を直接指定（固定）</option>
+                </select>
+                <div id="modal-reg-ip-mult-wrap" class="reg-input-row">
+                    <span class="reg-prefix">試合数 ×</span>
+                    <input type="number" inputmode="decimal" id="modal-reg-ip-mult" class="reg-mult-input" min="0" step="0.1" value="${cfg.ipMult || ''}" placeholder="例: 0.8" oninput="updateRegulationModalPreview()">
+                </div>
+                <div id="modal-reg-ip-fixed-wrap" class="reg-input-row">
+                    <input type="number" inputmode="numeric" id="modal-reg-ip-fixed" class="reg-mult-input" min="0" step="1" value="${cfg.ipFixed || ''}" placeholder="例: 10" oninput="updateRegulationModalPreview()">
+                    <span class="reg-unit">回以上</span>
+                </div>
+            </div>
+
+            <div id="modal-reg-preview" class="reg-preview-box"></div>
+
+            <div class="modal-btns mt-10">
+                <button class="btn-save admin-only" onclick="saveRegulationSettings()">設定を保存する</button>
+                <button class="btn-edit-mode bg-gray" onclick="closeModal()">キャンセル</button>
+            </div>
+        </div>
+    `;
+    updateRegulationModalUI();
+    document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+function updateRegulationModalUI() {
+    const paMode = document.getElementById('modal-reg-pa-mode')?.value || 'none';
+    const ipMode = document.getElementById('modal-reg-ip-mode')?.value || 'none';
+
+    const paMultWrap = document.getElementById('modal-reg-pa-mult-wrap');
+    const paFixedWrap = document.getElementById('modal-reg-pa-fixed-wrap');
+    const ipMultWrap = document.getElementById('modal-reg-ip-mult-wrap');
+    const ipFixedWrap = document.getElementById('modal-reg-ip-fixed-wrap');
+
+    if (paMultWrap) paMultWrap.classList.toggle('hidden', paMode !== 'mult');
+    if (paFixedWrap) paFixedWrap.classList.toggle('hidden', paMode !== 'fixed');
+    if (ipMultWrap) ipMultWrap.classList.toggle('hidden', ipMode !== 'mult');
+    if (ipFixedWrap) ipFixedWrap.classList.toggle('hidden', ipMode !== 'fixed');
+
+    updateRegulationModalPreview();
+}
+
+function updateRegulationModalPreview() {
+    const previewEl = document.getElementById('modal-reg-preview');
+    if (!previewEl) return;
+
+    const draftConfig = {
+        paMode: document.getElementById('modal-reg-pa-mode')?.value || 'none',
+        paMult: normalizeRegulationMultiplier(document.getElementById('modal-reg-pa-mult')?.value),
+        paFixed: normalizeRegulationFixed(document.getElementById('modal-reg-pa-fixed')?.value),
+        ipMode: document.getElementById('modal-reg-ip-mode')?.value || 'none',
+        ipMult: normalizeRegulationMultiplier(document.getElementById('modal-reg-ip-mult')?.value),
+        ipFixed: normalizeRegulationFixed(document.getElementById('modal-reg-ip-fixed')?.value)
+    };
+
+    const { targetGames } = calculateStatsData(currentStatsYear);
+    const yearLabel = currentStatsYear === 'all' ? '通算' : `${currentStatsYear}年`;
+    const reg = calculateRegulationValues(targetGames.length, draftConfig);
+
+    previewEl.innerHTML = `
+        <strong>現在の表示年（${yearLabel}・${targetGames.length}試合）での適用値：</strong><br>
+        ・規定打席：${reg.paDetailLabel}<br>
+        ・規定投球回：${reg.ipDetailLabel}
+    `;
+}
+
+async function saveRegulationSettings() {
+    if (!checkAdmin()) return;
+
+    let paMode = document.getElementById('modal-reg-pa-mode')?.value || 'none';
+    const paMult = normalizeRegulationMultiplier(document.getElementById('modal-reg-pa-mult')?.value);
+    const paFixed = normalizeRegulationFixed(document.getElementById('modal-reg-pa-fixed')?.value);
+
+    let ipMode = document.getElementById('modal-reg-ip-mode')?.value || 'none';
+    const ipMult = normalizeRegulationMultiplier(document.getElementById('modal-reg-ip-mult')?.value);
+    const ipFixed = normalizeRegulationFixed(document.getElementById('modal-reg-ip-fixed')?.value);
+
+    if (paMode === 'mult' && paMult <= 0) paMode = 'none';
+    if (paMode === 'fixed' && paFixed <= 0) paMode = 'none';
+    if (ipMode === 'mult' && ipMult <= 0) ipMode = 'none';
+    if (ipMode === 'fixed' && ipFixed <= 0) ipMode = 'none';
+
+    const updateFields = {
+        reg_pa_mode: paMode,
+        reg_pa_mult: paMult,
+        reg_pa_fixed: paFixed,
+        reg_ip_mode: ipMode,
+        reg_ip_mult: ipMult,
+        reg_ip_fixed: ipFixed
+    };
+
+    try {
+        if (currentTeamMode === 'tutorial') {
+            updateLocalTeamFields(TEST_TEAM_KEY, updateFields);
+        } else if (currentTeamMode === 'trial') {
+            updateLocalTeamFields(TRIAL_TEAM_KEY, updateFields);
+        } else if (currentTeamId && currentTeamMode === 'cloud') {
+            await db.collection("teams").doc(currentTeamId).update(updateFields);
+        }
+
+        syncRegulationState(updateFields);
+        closeModal();
+        renderStatsPage();
+    } catch (e) {
+        console.error("規定値設定の保存エラー:", e);
+        alert("規定値設定の保存に失敗しました: " + e.message);
+    }
 }
 
 // 各項目の「成績が良い順（デフォルト方向）」の定義
@@ -2526,7 +2872,8 @@ function renderStatsPage() {
     const savedBattingScrollLeft = prevBattingContainer ? prevBattingContainer.scrollLeft : 0;
     const savedPitchingScrollLeft = prevPitchingContainer ? prevPitchingContainer.scrollLeft : 0;
 
-    const { years, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
+    const { years, targetGames, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
+    const reg = calculateRegulationValues(targetGames.length);
 
     let yearOptionsHtml = `<option value="all" ${currentStatsYear === 'all' ? 'selected' : ''}>通算</option>`;
     years.forEach(y => { yearOptionsHtml += `<option value="${y}" ${currentStatsYear === String(y) ? 'selected' : ''}>${y}年</option>`; });
@@ -2538,6 +2885,42 @@ function renderStatsPage() {
         </div>
     `;
 
+    // 助っ人切り替えボタン（全員操作可能）
+    const assistantToggleBtnHtml = `
+        <button class="btn-assistant-toggle ${includeAssistantStats ? 'active' : ''}" onclick="toggleIncludeAssistantStats()">
+            ${includeAssistantStats ? '👤 助っ人：含める' : '👤 助っ人：含めない'}
+        </button>
+    `;
+
+    // 規定値バー＆助っ人ボタン＆管理者用規定設定ボタン
+    let regulationBarHtml = "";
+    if (reg.hasRegulation) {
+        regulationBarHtml = `
+            <div class="stats-regulation-bar">
+                <div class="stats-reg-header">
+                    <div class="stats-reg-info">
+                        📏 対象${targetGames.length}試合の規定：${reg.paShortLabel} ／ ${reg.ipShortLabel}
+                    </div>
+                    <button class="btn-reg-setting admin-only" onclick="showRegulationModal()">⚙️ 規定値設定</button>
+                </div>
+                <div class="stats-filter-controls">
+                    <label class="stats-reg-toggle-label">
+                        <input type="checkbox" class="stats-filter-checkbox" ${includeUnqualifiedStats ? 'checked' : ''} onchange="toggleIncludeUnqualified(this.checked)">
+                        規定未到達者も含む
+                    </label>
+                    ${assistantToggleBtnHtml}
+                </div>
+            </div>
+        `;
+    } else {
+        regulationBarHtml = `
+            <div class="stats-filter-bar-simple">
+                ${assistantToggleBtnHtml}
+                <button class="btn-reg-setting admin-only" onclick="showRegulationModal()">⚙️ 規定値設定</button>
+            </div>
+        `;
+    }
+
     // 通常チーム（クラウド）限定でPDF出力ボタンを表示（一般メンバーも利用可能）
     const pdfActionHtml = (currentTeamMode === 'cloud') ? `
         <div class="stats-pdf-action">
@@ -2545,8 +2928,24 @@ function renderStatsPage() {
         </div>
     ` : "";
 
+    // 1. 助っ人フィルタ
+    const baseBatting = includeAssistantStats ? [...bStatsArray] : bStatsArray.filter(s => !s.isAssistant);
+    const basePitching = includeAssistantStats ? [...pStatsArray] : pStatsArray.filter(s => !s.isAssistant);
+
+    // 2. 規定未到達者の絞り込み（チェックOFFかつ規定設定ありの場合）
+    let displayBatting = [...baseBatting];
+    let displayPitching = [...basePitching];
+    if (!includeUnqualifiedStats) {
+        if (reg.minPa > 0) {
+            displayBatting = displayBatting.filter(s => s.pa >= reg.minPa);
+        }
+        if (reg.minOuts > 0) {
+            displayPitching = displayPitching.filter(s => s.outs >= reg.minOuts);
+        }
+    }
+
     // 打撃成績の動的ソート
-    bStatsArray.sort((a, b) => {
+    displayBatting.sort((a, b) => {
         const key = battingSort.key;
         const mult = battingSort.dir === "asc" ? 1 : -1;
         let diff = 0;
@@ -2577,7 +2976,7 @@ function renderStatsPage() {
     });
 
     // 投手成績の動的ソート
-    pStatsArray.sort((a, b) => {
+    displayPitching.sort((a, b) => {
         const key = pitchingSort.key;
         const mult = pitchingSort.dir === "asc" ? 1 : -1;
         let diff = 0;
@@ -2647,27 +3046,39 @@ function renderStatsPage() {
         { key: "er", label: "自責点" }
     ];
 
-    let html = filterHtml + pdfActionHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
-    html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
-    html += `
-        <div id="batting-stats-table-container" class="table-container">
-            <table>
-                <thead>
-                    <tr>${battingCols.map(c => renderSortableTh("batting", c.key, c.label, c.extraClass || "")).join('')}</tr>
-                </thead>
-                <tbody>
-                ${bStatsArray.map(s => {
-                    const safeName = escapeHTML(s.name);
-                    return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td><td>${s.obp}</td><td>${s.ops}</td></tr>`;
-                }).join('')}
-                </tbody>
-            </table>
-        </div>
-    `;
+    let html = filterHtml + regulationBarHtml + pdfActionHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
+    if (bStatsArray.length === 0) {
+        html += `<p class="empty-text">打撃記録がありません。</p>`;
+    } else if (baseBatting.length === 0) {
+        html += `<p class="empty-text">表示対象の打撃記録がありません（「助っ人：含めない」ボタンを切り替えると助っ人の記録も表示されます）。</p>`;
+    } else if (displayBatting.length === 0) {
+        html += `<p class="empty-text">規定打席（${reg.minPa}打席以上）に到達している選手がいません。「規定未到達者も含む」にチェックを入れると全員表示されます。</p>`;
+    } else {
+        html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
+        html += `
+            <div id="batting-stats-table-container" class="table-container">
+                <table>
+                    <thead>
+                        <tr>${battingCols.map(c => renderSortableTh("batting", c.key, c.label, c.extraClass || "")).join('')}</tr>
+                    </thead>
+                    <tbody>
+                    ${displayBatting.map(s => {
+                        const safeName = escapeHTML(s.name);
+                        return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td><td>${s.obp}</td><td>${s.ops}</td></tr>`;
+                    }).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    }
 
     html += `<h3 class="stats-h3 mt-25">投手成績</h3>`;
     if (pStatsArray.length === 0) {
         html += `<p class="empty-text">投手記録がありません。</p>`;
+    } else if (basePitching.length === 0) {
+        html += `<p class="empty-text">表示対象の投手記録がありません（「助っ人：含めない」ボタンを切り替えると助っ人の記録も表示されます）。</p>`;
+    } else if (displayPitching.length === 0) {
+        html += `<p class="empty-text">規定投球回（${reg.minIp}回以上）に到達している投手がいません。「規定未到達者も含む」にチェックを入れると全員表示されます。</p>`;
     } else {
         html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
         html += `
@@ -2677,7 +3088,7 @@ function renderStatsPage() {
                         <tr>${pitchingCols.map(c => renderSortableTh("pitching", c.key, c.label, c.extraClass || "")).join('')}</tr>
                     </thead>
                     <tbody>
-                        ${pStatsArray.map(s => {
+                        ${displayPitching.map(s => {
                             const safeName = escapeHTML(s.name);
                             return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-blue">${s.era}</td><td>${s.games}</td><td>${s.ipDisplay}</td><td>${s.hits}</td><td>${s.so}</td><td>${s.bb}</td><td>${s.er}</td></tr>`;
                         }).join('')}
@@ -2730,15 +3141,9 @@ function showPdfReportModal() {
             </select>
 
             <div id="pdf-modal-game-count" class="pdf-modal-info"></div>
-            <p class="help-text">タイトル表彰（首位打者・最高OPS・最優秀防御率）の規定条件を指定できます。条件を設けない場合は「0」のままにしてください。<br>※助っ人（背番号100番以上）はレポート・表彰の対象外になります。</p>
 
-            <label>規定打席（首位打者・最高OPSの対象）:</label>
-            <input type="number" id="pdf-min-pa" class="pdf-setting-input" min="0" step="1" value="0" placeholder="0（条件なし）">
-            <p id="pdf-pa-hint" class="help-text-small"></p>
-
-            <label>規定投球回（最優秀防御率の対象）:</label>
-            <input type="number" id="pdf-min-ip" class="pdf-setting-input" min="0" step="1" value="0" placeholder="0（条件なし）">
-            <p id="pdf-ip-hint" class="help-text-small"></p>
+            <div id="pdf-reg-summary" class="pdf-reg-summary"></div>
+            <p class="help-text-small">※タイトル表彰欄のみチーム設定の規定値が自動適用されます（下の成績一覧は全員表示／助っ人除外）。規定設定の変更は「成績」タブの「規定値設定」から管理者のみ行えます。</p>
 
             <div class="pdf-hint-box">
                 <strong>【PDFの保存・共有について】</strong><br>
@@ -2763,20 +3168,20 @@ function updatePdfReportModalInfo() {
     const { targetGames } = calculateStatsData(selectedYear);
     const yearLabel = selectedYear === 'all' ? '通算' : `${selectedYear}年`;
     const gameCount = targetGames.length;
+    const reg = calculateRegulationValues(gameCount);
 
     const countEl = document.getElementById('pdf-modal-game-count');
     if (countEl) {
         countEl.innerText = `出力対象：${yearLabel}（終了済み ${gameCount}試合）`;
     }
 
-    const paHintEl = document.getElementById('pdf-pa-hint');
-    if (paHintEl) {
-        paHintEl.innerText = `※目安：試合数×2 ＝ ${gameCount * 2}打席（0なら条件なし）`;
-    }
-
-    const ipHintEl = document.getElementById('pdf-ip-hint');
-    if (ipHintEl) {
-        ipHintEl.innerText = `※目安：試合数×1 ＝ ${gameCount}回（0なら条件なし）`;
+    const summaryEl = document.getElementById('pdf-reg-summary');
+    if (summaryEl) {
+        summaryEl.innerHTML = `
+            <strong>適用される規定条件（チーム設定）</strong><br>
+            ・首位打者 / 最高OPS：${reg.paDetailLabel}<br>
+            ・最優秀防御率：${reg.ipDetailLabel}
+        `;
     }
 }
 
@@ -2807,16 +3212,15 @@ async function executePdfReport() {
     }
 
     const targetYear = document.getElementById('pdf-target-year')?.value || currentStatsYear;
-    const minPaInput = document.getElementById('pdf-min-pa');
-    const minIpInput = document.getElementById('pdf-min-ip');
-    const minPa = Math.max(0, parseInt(minPaInput ? minPaInput.value : 0, 10) || 0);
-    const minIp = Math.max(0, parseFloat(minIpInput ? minIpInput.value : 0) || 0);
-    const minOuts = Math.round(minIp * 3);
-
     const { targetGames, teamRecord, bStatsArray, pStatsArray } = calculateStatsData(targetYear);
     if (targetGames.length === 0) {
         return alert("選択した出力対象に終了済みの試合がありません。");
     }
+
+    // チーム設定から規定打席・規定投球回を算出
+    const reg = calculateRegulationValues(targetGames.length);
+    const minPa = reg.minPa;
+    const minOuts = reg.minOuts;
 
     // 連打防止＆作成中表示
     const genBtn = document.getElementById('btn-generate-pdf');
@@ -2833,6 +3237,7 @@ async function executePdfReport() {
         const regularBatting = bStatsArray.filter(s => !s.isAssistant);
         const regularPitching = pStatsArray.filter(s => !s.isAssistant);
 
+        // 下の成績一覧は規定に関わらず全員を表示（打率順・防御率順）
         const reportBatting = [...regularBatting].sort((a, b) => {
             if (a.avgNum === -1 && b.avgNum === -1) return b.pa - a.pa;
             if (a.avgNum === -1) return 1;
@@ -2849,7 +3254,7 @@ async function executePdfReport() {
             return b.outs - a.outs;
         });
 
-        // タイトル表彰9部門（打撃6＋投手3）を助っ人除外データから算出
+        // タイトル表彰9部門（打撃6＋投手3）を助っ人除外データ＆規定条件で算出
         const awards = [
             {
                 title: "👑 首位打者",
@@ -2929,9 +3334,6 @@ async function executePdfReport() {
             `;
         }).join('');
 
-        const regPaText = minPa > 0 ? `${minPa}打席以上` : "条件なし";
-        const regIpText = minIp > 0 ? `${minIp}回以上` : "条件なし";
-
         const battingRowsHtml = reportBatting.length > 0 ? reportBatting.map(s => `
             <tr>
                 <td>${s.number}</td>
@@ -2992,7 +3394,7 @@ async function executePdfReport() {
 
             <div class="print-section-title">🏆 タイトル表彰</div>
             <div class="print-awards-grid">${awardsHtml}</div>
-            <p class="print-regulation-note">※規定条件：首位打者・最高OPS＝${regPaText} ／ 最優秀防御率＝${regIpText} ／ 助っ人（背番号100番以上）は対象外</p>
+            <p class="print-regulation-note">※規定条件：首位打者・最高OPS＝${reg.paDetailLabel} ／ 最優秀防御率＝${reg.ipDetailLabel} ／ 助っ人（背番号100番以上）は対象外</p>
 
             <div class="print-table-block">
                 <div class="print-section-title">⚾ 打撃成績一覧</div>
@@ -3221,6 +3623,12 @@ function createTestTeam(isSilent = false) {
         team_name: `テスト`,
         manager_name: "監督ダミー", 
         captain_name: "主将ダミー",
+        reg_pa_mode: "none",
+        reg_pa_mult: 0,
+        reg_pa_fixed: 0,
+        reg_ip_mode: "none",
+        reg_ip_mult: 0,
+        reg_ip_fixed: 0,
         owner: localUid, 
         members: [localUid], 
         admins: [localUid],  
@@ -3240,6 +3648,8 @@ function createTestTeam(isSilent = false) {
 function selectLocalTestTeam() {
     currentTeamMode = 'tutorial';
     currentTeamId = 'local-test-team';
+    includeUnqualifiedStats = false;
+    includeAssistantStats = false;
     const localUid = getCurrentUid();
 
     const localDataStr = localStorage.getItem(TEST_TEAM_KEY);
@@ -3289,9 +3699,22 @@ function selectLocalTestTeam() {
 
     players = data.players || [];
     games = data.games || [];
-    document.getElementById('team-name-input').value = data.team_name;
-    document.getElementById('manager-name-input').value = data.manager_name || "";
-    document.getElementById('captain-name-input').value = data.captain_name || "";
+    const teamNameEl = document.getElementById('team-name-input');
+    const managerEl = document.getElementById('manager-name-input');
+    const captainEl = document.getElementById('captain-name-input');
+    if (teamNameEl) {
+        teamNameEl.value = data.team_name;
+        teamNameEl.defaultValue = teamNameEl.value;
+    }
+    if (managerEl) {
+        managerEl.value = data.manager_name || "";
+        managerEl.defaultValue = managerEl.value;
+    }
+    if (captainEl) {
+        captainEl.value = data.captain_name || "";
+        captainEl.defaultValue = captainEl.value;
+    }
+    syncRegulationState(data);
 
     if (currentGameForScore) {
         const updatedGame = games.find(g => g.id === currentGameForScore.id);
