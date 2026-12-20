@@ -137,7 +137,7 @@ h2 {
 }
 
 .form-group label {
-    flex: 0 0 75px; 
+    flex: 0 0 85px; 
     font-size: 0.85rem;
     font-weight: bold;
     color: var(--grass-green);
@@ -796,7 +796,7 @@ th {
     display: none !important;
 }
 
-.viewer-mode input:not(.filter-select):not(.record-year-select):not(.pdf-setting-input),
+.viewer-mode input:not(.filter-select):not(.record-year-select):not(.pdf-setting-input):not(.stats-filter-checkbox),
 .viewer-mode select:not(.filter-select):not(.record-year-select):not(.pdf-setting-input) {
     pointer-events: none !important;
     background-color: #f5f5f5 !important;
@@ -1292,7 +1292,7 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 
 /* スマホでのダブルタップ拡大（ズーム）を防ぎ、タップの反応速度を上げる */
-button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-th {
+button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-th, .stats-reg-toggle-label {
     touch-action: manipulation;
 }
 
@@ -1359,6 +1359,75 @@ button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-
     font-weight: bold;
     color: var(--danger-color);
     margin: 0 0 6px 0;
+}
+
+/* チーム情報：規定値設定カード用スタイル */
+.reg-input-row {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.reg-prefix {
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: #555;
+    white-space: nowrap;
+}
+
+.reg-mult-input {
+    max-width: 120px !important;
+    text-align: right;
+}
+
+/* 成績画面：規定値表示＆未到達者チェック切り替えバー */
+.stats-regulation-bar {
+    background: var(--light-grass);
+    border: 1px solid #c8e6c9;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.stats-reg-info {
+    font-size: 0.85rem;
+    font-weight: bold;
+    color: var(--grass-green);
+    line-height: 1.4;
+}
+
+.stats-reg-toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: var(--text-main);
+    cursor: pointer;
+    user-select: none;
+}
+
+.stats-filter-checkbox {
+    width: 18px !important;
+    height: 18px;
+    margin: 0;
+    cursor: pointer;
+}
+
+/* PDFモーダル：規定値固定表示ボックス */
+.pdf-reg-summary {
+    background: #f9fdf7;
+    border: 1px solid #c8e6c9;
+    border-left: 4px solid var(--grass-green);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.85rem;
+    color: var(--text-main);
+    line-height: 1.6;
 }
 
 /* 成績テーブルの並び替え（ソート）用スタイル */
@@ -1649,4 +1718,118 @@ button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-
     font-size: 14px;
     color: #666666;
     margin: 6px 0;
+}
+
+
+/* 🌟 成績画面：規定値設定ボタン＆モーダル用スタイル */
+.stats-reg-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.stats-reg-action-only {
+    margin-bottom: 12px;
+}
+
+.btn-reg-setting {
+    background: #ffffff;
+    color: var(--grass-green);
+    border: 1.5px solid var(--grass-green);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-reg-setting:active {
+    background: var(--grass-green);
+    color: #ffffff;
+}
+
+.reg-setting-block {
+    background: #f9fdf7;
+    border: 1px solid #c8e6c9;
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.reg-setting-block.pitcher-block {
+    background: #f5faff;
+    border-color: #bbdefb;
+}
+
+.reg-setting-title {
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: var(--grass-green);
+    margin: 0;
+}
+
+.reg-setting-block.pitcher-block .reg-setting-title {
+    color: var(--score-blue);
+}
+
+.reg-unit {
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: #555;
+    white-space: nowrap;
+}
+
+.reg-preview-box {
+    background: #f5f5f5;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.85rem;
+    color: #333;
+    line-height: 1.5;
+}
+
+/* 🌟 成績画面：助っ人表示切り替えボタン＆フィルター行 */
+.stats-filter-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.stats-filter-bar-simple {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.stats-filter-bar-simple .btn-assistant-toggle,
+.stats-filter-bar-simple .btn-reg-setting {
+    flex: 1;
+    padding: 9px 12px;
+}
+
+.btn-assistant-toggle {
+    background: #ffffff;
+    color: #555555;
+    border: 1.5px solid #bdbdbd;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.btn-assistant-toggle.active {
+    background: #ff9800;
+    color: #ffffff;
+    border-color: #ef6c00;
 }
