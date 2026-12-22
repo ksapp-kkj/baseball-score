@@ -797,7 +797,8 @@ th {
 }
 
 .viewer-mode input:not(.filter-select):not(.record-year-select):not(.pdf-setting-input):not(.stats-filter-checkbox),
-.viewer-mode select:not(.filter-select):not(.record-year-select):not(.pdf-setting-input) {
+.viewer-mode select:not(.filter-select):not(.record-year-select):not(.pdf-setting-input),
+.viewer-mode textarea:not(.pdf-setting-input) {
     pointer-events: none !important;
     background-color: #f5f5f5 !important;
     color: #666 !important;
@@ -1832,4 +1833,261 @@ button, input, select, textarea, .atbat-cell, .game-accordion-header, .sortable-
     background: #ff9800;
     color: #ffffff;
     border-color: #ef6c00;
+}
+
+/* 🌟 試合カード：レポート出力ボタン */
+.btn-small-dark {
+    background: #37474f;
+}
+
+/* 🌟 ラジオボタン＆メモ用テキストエリア */
+input[type="radio"] {
+    appearance: auto;
+    -webkit-appearance: auto;
+    width: auto;
+    padding: 0;
+    margin: 2px 0 0 0;
+    flex-shrink: 0;
+}
+
+.report-memo-textarea {
+    width: 100%;
+    padding: 10px 12px;
+    box-sizing: border-box;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    resize: vertical;
+    line-height: 1.5;
+}
+
+/* 🌟 出力形式選択カード（PNG / PDF） */
+.report-format-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.report-format-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1.5px solid #d0d0d0;
+    border-radius: 8px;
+    background: #fafafa;
+    cursor: pointer;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+
+.report-format-option:has(input:checked) {
+    border-color: var(--grass-green);
+    background: var(--light-grass);
+}
+
+.report-format-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.report-format-title {
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: #222;
+}
+
+.report-format-desc {
+    font-size: 0.76rem;
+    color: #555;
+    line-height: 1.4;
+}
+
+/* 🌟 画像（PNG）完成時のプレビュー */
+.report-preview-wrap {
+    margin-top: 10px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.report-preview-img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* 🌟 各試合レポート専用レイアウト（#print-report-area内） */
+#print-report-area .print-game-submeta {
+    font-size: 14px;
+    color: #444444;
+    margin: 5px 0 0 0;
+    font-weight: bold;
+}
+
+#print-report-area .print-game-score-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+
+#print-report-area .print-game-score-main {
+    font-size: 24px;
+    font-weight: bold;
+    color: #111111;
+}
+
+#print-report-area .print-result-badge {
+    display: inline-block;
+    padding: 3px 12px;
+    border-radius: 16px;
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffffff;
+    letter-spacing: 0.5px;
+}
+
+#print-report-area .print-result-badge.win {
+    background: #2e7d32;
+}
+
+#print-report-area .print-result-badge.lose {
+    background: #d32f2f;
+}
+
+#print-report-area .print-result-badge.draw {
+    background: #757575;
+}
+
+#print-report-area .print-result-badge.pending {
+    background: #ef6c00;
+}
+
+#print-report-area .print-scoreboard-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+#print-report-area .print-scoreboard-table th,
+#print-report-area .print-scoreboard-table td {
+    border: 1px solid #cccccc;
+    padding: 6px 8px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+#print-report-area .print-scoreboard-table th {
+    background: #37474f;
+    color: #ffffff;
+    font-weight: bold;
+}
+
+#print-report-area .print-scoreboard-table td.print-sb-team {
+    text-align: left;
+    font-weight: bold;
+    background: #f5f5f5;
+    min-width: 150px;
+}
+
+#print-report-area .print-scoreboard-table td.print-sb-total {
+    font-weight: bold;
+    font-size: 16px;
+    background: #e8f5e9;
+    color: #1b5e20;
+}
+
+#print-report-area .print-scoreboard-table td.print-sb-hits {
+    font-weight: bold;
+    background: #f9f9f9;
+}
+
+#print-report-area .print-hybrid-table {
+    font-size: 12px;
+}
+
+#print-report-area .print-hybrid-table th,
+#print-report-area .print-hybrid-table td {
+    padding: 5px 4px;
+}
+
+#print-report-area .print-hybrid-table td.print-ab-cell {
+    line-height: 1.25;
+    min-width: 58px;
+}
+
+#print-report-area .print-hybrid-table td.print-hit-cell {
+    background: #e8f5e9;
+    color: #1b5e20;
+    font-weight: bold;
+}
+
+#print-report-area .print-hybrid-table td.print-hr-cell {
+    background: #fff3e0;
+    color: #e65100;
+    font-weight: bold;
+}
+
+#print-report-area .print-ab-sub {
+    display: block;
+    font-size: 10px;
+    font-weight: normal;
+    margin-top: 1px;
+}
+
+#print-report-area .print-ab-sub.rbi {
+    color: #c62828;
+    font-weight: bold;
+}
+
+#print-report-area .print-ab-sub.run {
+    color: #e65100;
+}
+
+#print-report-area .print-ab-sub.steal {
+    color: #1565c0;
+}
+
+#print-report-area .print-summary-col {
+    background: #f9fdf7;
+    font-weight: bold;
+}
+
+#print-report-area .print-total-row td {
+    background: #eef5ee !important;
+    font-weight: bold;
+    border-top: 2px solid #2e7d32;
+}
+
+#print-report-area .print-table.pitcher-table .print-total-row td {
+    background: #edf5fd !important;
+    border-top: 2px solid #1976d2;
+}
+
+#print-report-area .print-highlight-box {
+    border: 1.5px solid #ffcc80;
+    border-left: 5px solid #ff9800;
+    background: #fffdf7;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin-top: 12px;
+}
+
+#print-report-area .print-highlight-title {
+    font-size: 14px;
+    font-weight: bold;
+    color: #e65100;
+    margin: 0 0 4px 0;
+}
+
+#print-report-area .print-highlight-body {
+    font-size: 13px;
+    color: #333333;
+    line-height: 1.6;
+    margin: 0;
+    word-break: break-word;
 }
