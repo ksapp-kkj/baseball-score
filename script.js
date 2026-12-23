@@ -31,7 +31,7 @@ const MAX_TRIAL_FINISHED_GAMES = 3;
 /**
  * 🌟 アプリ全体の状態管理
  */
-let currentUser = null;       
+let currentUser = null;
 let currentTeamId = null;
 let currentTeamAdmins = [];
 
@@ -47,9 +47,10 @@ let players = [];
 let games = [];
 let currentEditingPlayerId = null;
 let currentGameForScore = null;
-let tempLineup = []; 
-let currentAtBatColumns = 5; 
-let currentStatsYear = "all"; 
+let tempLineup = [];
+let currentAtBatColumns = 5;
+let currentStatsYear = "all";
+
 // 成績テーブルの並び替え状態（初期値は打率順・防御率順）
 let battingSort = { key: "avg", dir: "desc" };
 let pitchingSort = { key: "era", dir: "asc" };
@@ -66,11 +67,31 @@ let currentRegConfig = {
 let includeUnqualifiedStats = false;
 let includeAssistantStats = false;
 
+// 🌟 過去成績データ（年度別チーム戦績・年間打撃成績・年間投手成績）
+let legacyStats = {
+    teamRecords: {},
+    batting: [],
+    pitching: []
+};
+
 let currentRecordYear = "all";
-let currentGameYear = "all"; 
+let currentGameYear = "all";
 let tempParticipants = [];
-let tempPitchers = []; 
-let unsubscribeTeamSnapshot = null; 
+let tempPitchers = [];
+let unsubscribeTeamSnapshot = null;
+
+function createEmptyLegacyStats() {
+    return { teamRecords: {}, batting: [], pitching: [] };
+}
+
+function normalizeLegacyStats(raw) {
+    if (!raw || typeof raw !== 'object') return createEmptyLegacyStats();
+    return {
+        teamRecords: (raw.teamRecords && typeof raw.teamRecords === 'object') ? JSON.parse(JSON.stringify(raw.teamRecords)) : {},
+        batting: Array.isArray(raw.batting) ? JSON.parse(JSON.stringify(raw.batting)) : [],
+        pitching: Array.isArray(raw.pitching) ? JSON.parse(JSON.stringify(raw.pitching)) : []
+    };
+}
 
 /**
  * 🌟 共通ヘルパー関数
@@ -262,7 +283,7 @@ function showScreen(screenId) {
         sec.classList.remove('active');
     });
     const target = document.getElementById(screenId);
-    if(target) {
+    if (target) {
         target.classList.add('active');
     }
 }
@@ -328,6 +349,7 @@ function goToLoginFromTrial(openRegister = false) {
     players = [];
     games = [];
     resetRegulationState();
+    legacyStats = createEmptyLegacyStats();
     includeUnqualifiedStats = false;
     includeAssistantStats = false;
     updateTrialBanner();
@@ -372,7 +394,8 @@ async function migrateTrialTeamIfNeeded(user) {
                 members: [user.uid],
                 admins: [user.uid],
                 players: trialData.players || [],
-                games: trialData.games || []
+                games: trialData.games || [],
+                legacyStats: normalizeLegacyStats(trialData.legacyStats)
             });
             localStorage.removeItem(TRIAL_TEAM_KEY);
             localStorage.removeItem(TRIAL_COUNTED_GAMES_KEY);
@@ -387,7 +410,7 @@ async function migrateTrialTeamIfNeeded(user) {
 }
 
 /**
- * 🌟 onAuthStateChanged 
+ * 🌟 onAuthStateChanged
  */
 auth.onAuthStateChanged(async (user) => {
     if (user) {
@@ -405,13 +428,13 @@ auth.onAuthStateChanged(async (user) => {
 
         updateMyPageModeUI();
         showScreen('mypage-screen');
-        loadUserTeams(); 
+        loadUserTeams();
     } else {
         if (unsubscribeTeamSnapshot) {
             unsubscribeTeamSnapshot();
             unsubscribeTeamSnapshot = null;
         }
-        
+
         currentUser = null;
         currentTeamId = null;
         currentTeamAdmins = [];
@@ -428,10 +451,10 @@ auth.onAuthStateChanged(async (user) => {
 async function loginAccount() {
     const email = document.getElementById('login-email-input').value;
     const password = document.getElementById('login-password-input').value;
-    if(!email || !password) return alert("メールアドレスとパスワードを入力してください");
+    if (!email || !password) return alert("メールアドレスとパスワードを入力してください");
     try {
         await auth.signInWithEmailAndPassword(email, password);
-    } catch(error) {
+    } catch (error) {
         if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/invalid-login-credentials') {
             alert("アカウントが見つからないか、パスワードが間違っています。\n初めての方は「新規アカウント登録」から登録してください。");
         } else {
@@ -447,8 +470,8 @@ async function registerAccount() {
     const email = document.getElementById('register-email-input').value;
     const password = document.getElementById('register-password-input').value;
     const userNameInput = document.getElementById('register-name-input').value;
-    if(!email || !password) return alert("登録するメールアドレスとパスワードを入力してください");
-    if(!userNameInput.trim()) return alert("表示名（ニックネーム）を入力してください");
+    if (!email || !password) return alert("登録するメールアドレスとパスワードを入力してください");
+    if (!userNameInput.trim()) return alert("表示名（ニックネーム）を入力してください");
     const userName = userNameInput.trim();
     try {
         const userCred = await auth.createUserWithEmailAndPassword(email, password);
@@ -457,13 +480,12 @@ async function registerAccount() {
         document.getElementById('register-email-input').value = "";
         document.getElementById('register-password-input').value = "";
         document.getElementById('register-name-input').value = "";
-        
+
         // チュートリアルチームが未作成の場合のみ自動生成（体験版で作成済みなら維持）
         if (!localStorage.getItem(TEST_TEAM_KEY)) {
             createTestTeam(true);
         }
-
-    } catch(error) {
+    } catch (error) {
         if (error.code === 'auth/email-already-in-use') {
             alert("このメールアドレスは既に登録されています。「ログイン画面に戻る」を押してログインしてください。");
         } else {
@@ -479,11 +501,13 @@ async function resetPassword() {
     try {
         await auth.sendPasswordResetEmail(email);
         alert("パスワード再設定メールを送信しました！\nメール内のリンクから新しいパスワードを設定してください。");
-    } catch (e) { alert("エラーが発生しました。\n" + e.message); }
+    } catch (e) {
+        alert("エラーが発生しました。\n" + e.message);
+    }
 }
 
 function logout() {
-    if(confirm("ログアウトしますか？")) {
+    if (confirm("ログアウトしますか？")) {
         isGuestMode = false;
         currentTeamMode = null;
         auth.signOut();
@@ -495,20 +519,23 @@ async function deleteAccount() {
     try {
         const uid = currentUser.uid;
         const teamsSnapshot = await db.collection("teams").where("members", "array-contains", uid).get();
-        const batch = db.batch(); 
+        const batch = db.batch();
         teamsSnapshot.forEach(doc => {
             batch.update(doc.ref, {
                 members: firebase.firestore.FieldValue.arrayRemove(uid),
                 admins: firebase.firestore.FieldValue.arrayRemove(uid)
             });
         });
-        await batch.commit(); 
+        await batch.commit();
         await db.collection("users").doc(uid).delete();
         await currentUser.delete();
         alert("アカウントと関連データを完全に削除しました。ご利用ありがとうございました。");
     } catch (error) {
-        if (error.code === 'auth/requires-recent-login') alert("🔒 セキュリティのため、アカウントを削除するには「一度ログアウトし、再度ログイン」し直してからすぐに実行してください。");
-        else alert("エラーが発生しました: " + error.message);
+        if (error.code === 'auth/requires-recent-login') {
+            alert("🔒 セキュリティのため、アカウントを削除するには「一度ログアウトし、再度ログイン」し直してからすぐに実行してください。");
+        } else {
+            alert("エラーが発生しました: " + error.message);
+        }
     }
 }
 
@@ -518,7 +545,9 @@ async function updateUserName() {
     try {
         await db.collection("users").doc(currentUser.uid).update({ name: newName });
         alert("表示名を更新しました！");
-    } catch (e) { alert("更新に失敗しました: " + e.message); }
+    } catch (e) {
+        alert("更新に失敗しました: " + e.message);
+    }
 }
 
 function checkAdmin() {
@@ -551,7 +580,7 @@ async function loadUserTeams() {
                     const isGM = (currentUser.uid === ownerUid);
                     const isAdmin = admins.includes(currentUser.uid);
                     let badge = '';
-                    if (isGM) { badge = '<span class="admin-badge bg-danger">GM</span>'; } 
+                    if (isGM) { badge = '<span class="admin-badge bg-danger">GM</span>'; }
                     else if (isAdmin) { badge = '<span class="admin-badge admin-badge-orange">管理者</span>'; }
                     const safeTeamName = escapeHTML(data.team_name);
                     html += `
@@ -595,7 +624,7 @@ async function loadUserTeams() {
         // 3. ローカルのチュートリアルチーム（テスト）が存在するか確認し、あればリストの下方に追加
         const localDataStr = localStorage.getItem(TEST_TEAM_KEY);
         const testTeamBtn = document.getElementById('btn-create-test-team');
-        
+
         if (localDataStr) {
             const localData = JSON.parse(localDataStr);
             const safeTeamName = escapeHTML(localData.team_name);
@@ -617,22 +646,21 @@ async function loadUserTeams() {
         } else {
             listEl.innerHTML = html;
         }
-
-    } catch(e) {
+    } catch (e) {
         listEl.innerHTML = '<p class="empty-message text-danger">読み込みエラーが発生しました。</p>';
         console.error(e);
     }
 }
 
 async function leaveTeam(teamId, teamName) {
-    if(!confirm(`本当に「${teamName}」から退出しますか？\n退出すると、再度招待IDを入力しない限りこのチームには戻れません。`)) return;
+    if (!confirm(`本当に「${teamName}」から退出しますか？\n退出すると、再度招待IDを入力しない限りこのチームには戻れません。`)) return;
     try {
         const docRef = db.collection("teams").doc(teamId);
         const docSnap = await docRef.get();
         if (docSnap.exists) {
             const data = docSnap.data();
             const admins = data.admins || [];
-            const ownerUid = data.owner || admins[0]; 
+            const ownerUid = data.owner || admins[0];
             if (currentUser.uid === ownerUid) return alert("【退出できません】\nあなたはチームの「GM」です。\nGMが退出することはできません。");
             await docRef.update({
                 members: firebase.firestore.FieldValue.arrayRemove(currentUser.uid),
@@ -640,9 +668,12 @@ async function leaveTeam(teamId, teamName) {
             });
             alert("チームから退出しました。");
             if (currentTeamId === teamId) backToMyPage();
-            else loadUserTeams(); 
+            else loadUserTeams();
         }
-    } catch(e) { alert("退出処理中にエラーが発生しました。: " + e.message); console.error(e); }
+    } catch (e) {
+        alert("退出処理中にエラーが発生しました。: " + e.message);
+        console.error(e);
+    }
 }
 
 function showCreateTeamModal() {
@@ -694,7 +725,8 @@ async function createNewTeam() {
             members: ["local_user"],
             admins: ["local_user"],
             players: [],
-            games: []
+            games: [],
+            legacyStats: createEmptyLegacyStats()
         };
         localStorage.setItem(TRIAL_TEAM_KEY, JSON.stringify(trialTeamData));
         closeModal();
@@ -707,12 +739,14 @@ async function createNewTeam() {
             team_name: teamName, manager_name: "", captain_name: "",
             reg_pa_mode: "none", reg_pa_mult: 0, reg_pa_fixed: 0,
             reg_ip_mode: "none", reg_ip_mult: 0, reg_ip_fixed: 0,
-            owner: currentUser.uid, members: [currentUser.uid], admins: [currentUser.uid],  
-            players: [], games: []
+            owner: currentUser.uid, members: [currentUser.uid], admins: [currentUser.uid],
+            players: [], games: [], legacyStats: createEmptyLegacyStats()
         });
         closeModal();
-        loadUserTeams(); 
-    } catch (e) { alert("作成エラー: " + e.message); }
+        loadUserTeams();
+    } catch (e) {
+        alert("作成エラー: " + e.message);
+    }
 }
 
 async function joinTeam() {
@@ -725,16 +759,21 @@ async function joinTeam() {
         if (!doc.exists) return alert("入力されたIDのチームが見つかりません。IDが間違っていないか確認してください。");
         await docRef.update({ members: firebase.firestore.FieldValue.arrayUnion(currentUser.uid) });
         alert("チームに参加しました！");
-        teamIdInput.value = ""; 
-        loadUserTeams(); 
-    } catch (error) { alert("参加処理中にエラーが発生しました。"); console.error(error); }
+        teamIdInput.value = "";
+        loadUserTeams();
+    } catch (error) {
+        alert("参加処理中にエラーが発生しました。");
+        console.error(error);
+    }
 }
 
 function copyTeamId() {
     if (!currentTeamId || currentTeamMode !== 'cloud') return;
     navigator.clipboard.writeText(currentTeamId).then(() => {
         alert("招待ID「" + currentTeamId + "」をコピーしました！\nLINE等でメンバーに共有して、チームに参加してもらってください。");
-    }).catch(err => { alert("コピーに失敗しました。このIDを手動でコピーしてください: " + currentTeamId); });
+    }).catch(() => {
+        alert("コピーに失敗しました。このIDを手動でコピーしてください: " + currentTeamId);
+    });
 }
 
 // 通常のチーム（Firebase）を選択した時の処理
@@ -748,10 +787,10 @@ async function selectTeam(teamId, teamName) {
     if (idDisplay) {
         idDisplay.innerHTML = `<span class="team-id-text">${teamId}</span><br><span class="team-id-subtext">(タップでコピー)</span>`;
     }
-    
+
     const roleSimulator = document.getElementById('local-role-simulator');
     if (roleSimulator) roleSimulator.classList.add('hidden');
-    
+
     const inviteCard = document.getElementById('invite-id-card');
     if (inviteCard) inviteCard.classList.remove('hidden');
 
@@ -769,14 +808,14 @@ async function selectTeam(teamId, teamName) {
             const modalOverlay = document.getElementById('modal-overlay');
             const manageBtn = document.getElementById('manage-members-btn');
 
-            if(currentTeamAdmins.includes(currentUser.uid)){
+            if (currentTeamAdmins.includes(currentUser.uid)) {
                 appScreen.classList.remove('viewer-mode');
                 modalOverlay.classList.remove('viewer-mode');
-                if(manageBtn) manageBtn.classList.remove('hidden');
+                if (manageBtn) manageBtn.classList.remove('hidden');
             } else {
                 appScreen.classList.add('viewer-mode');
                 modalOverlay.classList.add('viewer-mode');
-                if(manageBtn) manageBtn.classList.add('hidden');
+                if (manageBtn) manageBtn.classList.add('hidden');
             }
 
             players = data.players || [];
@@ -797,11 +836,12 @@ async function selectTeam(teamId, teamName) {
                 captainEl.defaultValue = captainEl.value;
             }
             syncRegulationState(data);
+            legacyStats = normalizeLegacyStats(data.legacyStats);
 
             if (currentGameForScore) {
                 const updatedGame = games.find(g => g.id === currentGameForScore.id);
                 if (updatedGame) {
-                    currentGameForScore = updatedGame; 
+                    currentGameForScore = updatedGame;
                 }
             }
 
@@ -865,6 +905,7 @@ function selectTrialTeam() {
         captainEl.defaultValue = captainEl.value;
     }
     syncRegulationState(data);
+    legacyStats = normalizeLegacyStats(data.legacyStats);
 
     if (currentGameForScore) {
         const updatedGame = games.find(g => g.id === currentGameForScore.id);
@@ -892,11 +933,13 @@ function backToMyPage() {
         unsubscribeTeamSnapshot();
         unsubscribeTeamSnapshot = null;
     }
-    
+
     currentTeamId = null;
     currentTeamAdmins = [];
-    players = []; games = [];
+    players = [];
+    games = [];
     resetRegulationState();
+    legacyStats = createEmptyLegacyStats();
     includeUnqualifiedStats = false;
     includeAssistantStats = false;
     updateTrialBanner();
@@ -918,21 +961,22 @@ async function showMemberManagementModal() {
         const members = teamData.members || [];
         const admins = teamData.admins || [];
         const ownerUid = teamData.owner || admins[0];
-        const iAmGM = (currentUser.uid === ownerUid); 
+        const iAmGM = (currentUser.uid === ownerUid);
         let memberListHtml = '';
         for (let uid of members) {
-            let displayName = "未設定"; 
+            let displayName = "未設定";
             try {
                 const uDoc = await db.collection("users").doc(uid).get();
-                if(uDoc.exists) {
+                if (uDoc.exists) {
                     const d = uDoc.data();
                     displayName = (d.name && d.name !== "") ? d.name : "未設定";
                 }
-            } catch(e){}
-            const isThisUserGM = (uid === ownerUid); 
+            } catch (e) {}
+            const isThisUserGM = (uid === ownerUid);
             const isAdmin = admins.includes(uid);
             const nameClass = displayName === "未設定" ? "text-unregistered" : "";
-            let actionHtml = ''; let badgeHtml = '';
+            let actionHtml = '';
+            let badgeHtml = '';
 
             if (isThisUserGM) badgeHtml = '<span class="admin-badge bg-danger badge-gm">GM</span>';
             else if (isAdmin) badgeHtml = '<span class="admin-badge admin-badge-orange">管理者</span>';
@@ -964,7 +1008,10 @@ async function showMemberManagementModal() {
                 <div class="modal-btns"><button class="btn-save" onclick="closeModal()">閉じる</button></div>
             </div>
         `;
-    } catch(e) { alert("メンバー情報の取得に失敗しました。"); closeModal(); }
+    } catch (e) {
+        alert("メンバー情報の取得に失敗しました。");
+        closeModal();
+    }
 }
 
 async function toggleAdmin(uid, makeAdmin) {
@@ -974,24 +1021,30 @@ async function toggleAdmin(uid, makeAdmin) {
             const docSnap = await docRef.get();
             const currentAdmins = docSnap.data().admins || [];
             if (currentAdmins.length >= 5) return alert("【上限エラー】\n管理者はGMを含めて最大5人までです。これ以上追加できません。");
-            if(!confirm("このメンバーを管理者にしますか？")) return;
+            if (!confirm("このメンバーを管理者にしますか？")) return;
             await docRef.update({ admins: firebase.firestore.FieldValue.arrayUnion(uid) });
         } else {
-            if(!confirm("このメンバーから管理者権限を外しますか？（閲覧のみになります）")) return;
+            if (!confirm("このメンバーから管理者権限を外しますか？（閲覧のみになります）")) return;
             await docRef.update({ admins: firebase.firestore.FieldValue.arrayRemove(uid) });
         }
         showMemberManagementModal();
-    } catch(e) { alert("権限の変更に失敗しました。"); console.error(e); }
+    } catch (e) {
+        alert("権限の変更に失敗しました。");
+        console.error(e);
+    }
 }
 
 async function transferGM(uid, displayName) {
-    if(!confirm(`本当に「${displayName}」さんにGM（最高権限）を譲渡しますか？\n※あなた自身は通常の管理者に戻ります。`)) return;
+    if (!confirm(`本当に「${displayName}」さんにGM（最高権限）を譲渡しますか？\n※あなた自身は通常の管理者に戻ります。`)) return;
     try {
         const docRef = db.collection("teams").doc(currentTeamId);
         await docRef.update({ owner: uid, admins: firebase.firestore.FieldValue.arrayUnion(uid) });
         alert(`GM権限を「${displayName}」さんに移管しました。`);
         showMemberManagementModal();
-    } catch(e) { alert("GMの譲渡に失敗しました。"); console.error(e); }
+    } catch (e) {
+        alert("GMの譲渡に失敗しました。");
+        console.error(e);
+    }
 }
 
 window.onload = function() {
@@ -1118,10 +1171,10 @@ function showAddPlayerModal() {
 
 function addPlayer() {
     if (!checkAdmin()) return;
-    
+
     const lastName = document.getElementById('p-name-last').value.trim();
     const firstName = document.getElementById('p-name-first').value.trim();
-    if(!lastName || !firstName) return alert("苗字と名前を両方入力してください");
+    if (!lastName || !firstName) return alert("苗字と名前を両方入力してください");
     const fullName = lastName + " " + firstName;
 
     const furiLast = document.getElementById('p-furigana-last').value.trim();
@@ -1136,7 +1189,7 @@ function addPlayer() {
 
     const mainPos = document.getElementById('p-main-pos').value;
     let numInput = document.getElementById('p-number').value;
-    if(!mainPos) return alert("メイン守備を選択してください");
+    if (!mainPos) return alert("メイン守備を選択してください");
 
     numInput = numInput.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)).replace(/[^0-9]/g, '');
     const numberToSave = numInput === "" ? "無" : String(numInput);
@@ -1152,22 +1205,22 @@ function addPlayer() {
         id: uniqueId,
         number: numberToSave,
         pastNumbers: [],
-        name: fullName,      
-        furigana: furigana,  
+        name: fullName,
+        furigana: furigana,
         side: document.getElementById('p-side').value,
         mainPos: mainPos,
         subPos: Array.from(document.querySelectorAll('input[name="sub-pos"]:checked')).map(cb => cb.value),
-        status: "現役", 
+        status: "現役",
         stats: { avg: ".000", hits: 0, ab: 0 }
     });
-    
+
     saveAndRefreshPlayers();
     closeModal();
 }
 
 function showPlayerDetail(id) {
     const p = players.find(player => String(player.id) === String(id));
-    if(!p) return;
+    if (!p) return;
     currentEditingPlayerId = String(id);
     const safeFurigana = escapeHTML(p.furigana);
     const furiHtml = p.furigana ? `<p class="player-furigana">${safeFurigana}</p>` : '';
@@ -1231,13 +1284,13 @@ function showEditForm(id) {
             <input type="text" inputmode="numeric" id="edit-number" value="${p.number === '無' ? '' : p.number}" placeholder="助っ人候補: ${suggestedNum}" oninput="formatNumberInput(this)">
             <label>投打:</label>
             <select id="edit-side">
-                <option value="右投右打" ${p.side==='右投右打'?'selected':''}>右投右打</option>
-                <option value="右投左打" ${p.side==='右投左打'?'selected':''}>右投左打</option>
-                <option value="左投左打" ${p.side==='左投左打'?'selected':''}>左投左打</option>
-                <option value="左投右打" ${p.side==='左投右打'?'selected':''}>左投右打</option>
+                <option value="右投右打" ${p.side === '右投右打' ? 'selected' : ''}>右投右打</option>
+                <option value="右投左打" ${p.side === '右投左打' ? 'selected' : ''}>右投左打</option>
+                <option value="左投左打" ${p.side === '左投左打' ? 'selected' : ''}>左投左打</option>
+                <option value="左投右打" ${p.side === '左投右打' ? 'selected' : ''}>左投右打</option>
             </select>
             <label>メイン守備:</label>
-            <select id="edit-main-pos">${positionOptions.map(pos => `<option value="${pos}" ${p.mainPos===pos?'selected':''}>${pos}</option>`).join('')}</select>
+            <select id="edit-main-pos">${positionOptions.map(pos => `<option value="${pos}" ${p.mainPos === pos ? 'selected' : ''}>${pos}</option>`).join('')}</select>
             <label>サブ守備:</label>
             <div class="checkbox-grid">${subCheckboxesHtml}</div>
             
@@ -1267,7 +1320,7 @@ function updatePlayer() {
 
     if (newStatus === "現役" && numberToSave !== "無") {
         const isDuplicate = players.some(player => {
-            if (String(player.id) === String(currentEditingPlayerId)) return false; 
+            if (String(player.id) === String(currentEditingPlayerId)) return false;
             return (player.status || "現役") === "現役" && String(player.number) === numberToSave;
         });
         if (isDuplicate) return alert(`エラー：背番号「${numberToSave}」は既に他の現役選手が使用中です。`);
@@ -1280,7 +1333,7 @@ function updatePlayer() {
 
     const lastName = document.getElementById('edit-name-last').value.trim();
     const firstName = document.getElementById('edit-name-first').value.trim();
-    if(!lastName || !firstName) return alert("苗字と名前を両方入力してください");
+    if (!lastName || !firstName) return alert("苗字と名前を両方入力してください");
     p.name = lastName + " " + firstName;
 
     const furiLast = document.getElementById('edit-furigana-last').value.trim();
@@ -1306,14 +1359,14 @@ function updatePlayer() {
 
 function deletePlayer(id) {
     if (!checkAdmin()) return;
-    
-    if(!confirm("削除して良いですか？了解は取れていますか？\n（※通常はステータス「活動休止中」および「OB・OG」への変更を推奨しています）")) {
+
+    if (!confirm("削除して良いですか？了解は取れていますか？\n（※通常はステータス「活動休止中」および「OB・OG」への変更を推奨しています）")) {
         return;
     }
 
     players = players.filter(p => String(p.id) !== String(id));
     saveAndRefreshPlayers();
-    
+
     alert("削除しました。可能な限り、本人にお伝えください。");
     closeModal();
 }
@@ -1327,16 +1380,16 @@ function renderPlayerList() {
 
     statuses.forEach((status, index) => {
         const group = players.filter(p => (p.status || "現役") === status);
-        
+
         if (group.length > 0) {
             const isOpen = status === "現役" ? "open" : "";
-            
+
             const sortedGroup = group.sort((a, b) => {
                 const numA = (a.number === "無" || a.number === "") ? Infinity : parseFloat(a.number);
                 const numB = (b.number === "無" || b.number === "") ? Infinity : parseFloat(b.number);
                 return numA - numB;
             });
-            
+
             html += `
                 <div id="player-accordion-${index}" class="accordion-card ${isOpen} mb-10">
                     <div class="game-accordion-header" onclick="togglePlayerAccordion(${index})">
@@ -1358,12 +1411,12 @@ function renderPlayerList() {
                                 </thead>
                                 <tbody>
             `;
-            
+
             sortedGroup.forEach(p => {
                 const safeName = escapeHTML(p.name);
                 html += `<tr><td>${p.number}</td><td><span class="name-link" onclick="showPlayerDetail('${p.id}')">${safeName}</span></td><td>${p.side}</td><td>${p.mainPos}</td></tr>`;
             });
-            
+
             html += `
                                 </tbody>
                             </table>
@@ -1373,7 +1426,7 @@ function renderPlayerList() {
             `;
         }
     });
-    
+
     container.innerHTML = html;
 
     const datalist = document.getElementById('team-members-list');
@@ -1402,25 +1455,25 @@ function togglePlayerAccordion(index) {
  */
 function showAddGameModal(gameId = null) {
     const isEdit = gameId !== null;
-    
+
     const activePlayerIds = players.filter(p => {
         if ((p.status || "現役") !== "現役") return false;
         if (p.number !== "無" && !isNaN(p.number) && Number(p.number) >= 100) return false;
-        return true; 
+        return true;
     }).map(p => String(p.id));
 
     const g = isEdit ? games.find(game => game.id === gameId) : {
         date: new Date().toISOString().split('T')[0],
-        opponent: "", location: "", weather: "晴れ", side: "先攻", 
+        opponent: "", location: "", weather: "晴れ", side: "先攻",
         participants: activePlayerIds
     };
     tempParticipants = g.participants ? [...g.participants] : activePlayerIds;
 
     document.getElementById('modal-title').innerText = isEdit ? "試合情報の編集" : "新規試合登録";
-    
+
     const safeOpponent = escapeHTML(g.opponent);
     const safeLocation = escapeHTML(g.location);
-    
+
     const deleteSectionHtml = isEdit ? `
         <hr class="modal-hr modal-hr-lg">
         <div class="text-center">
@@ -1437,14 +1490,14 @@ function showAddGameModal(gameId = null) {
             <label>球場:</label> <input type="text" id="g-location" value="${safeLocation}" placeholder="球場名">
             <label>天気:</label>
             <select id="g-weather">
-                <option value="晴れ" ${g.weather==='晴れ'?'selected':''}>☀️ 晴れ</option>
-                <option value="曇り" ${g.weather==='曇り'?'selected':''}>☁️ 曇り</option>
-                <option value="雨" ${g.weather==='雨'?'selected':''}>☔ 雨</option>
+                <option value="晴れ" ${g.weather === '晴れ' ? 'selected' : ''}>☀️ 晴れ</option>
+                <option value="曇り" ${g.weather === '曇り' ? 'selected' : ''}>☁️ 曇り</option>
+                <option value="雨" ${g.weather === '雨' ? 'selected' : ''}>☔ 雨</option>
             </select>
             <label>自チーム攻守:</label>
             <select id="g-side">
-                <option value="先攻" ${g.side==='先攻'?'selected':''}>先攻</option>
-                <option value="後攻" ${g.side==='後攻'?'selected':''}>後攻</option>
+                <option value="先攻" ${g.side === '先攻' ? 'selected' : ''}>先攻</option>
+                <option value="後攻" ${g.side === '後攻' ? 'selected' : ''}>後攻</option>
             </select>
             <label class="modal-section-label">当日の参加者:</label>
             <p class="help-text mb-10">※デフォルトで現役選手が登録されています。欠席者を「✖」で外してください。</p>
@@ -1474,7 +1527,7 @@ function renderParticipants() {
     });
 
     let optionsHtml = `<option value="">-- 追加する選手を選択 --</option>`;
-    sortedPlayers.forEach(p => { 
+    sortedPlayers.forEach(p => {
         if (!tempParticipants.includes(String(p.id))) {
             const pStatus = (p.status === "現役" || !p.status) ? "" : ` (${p.status})`;
             const safeName = escapeHTML(p.name);
@@ -1486,7 +1539,7 @@ function renderParticipants() {
     if (tempParticipants.length === 0) {
         listEl.innerHTML = '<span class="empty-participants">参加者がいません</span>';
     } else {
-        listEl.innerHTML = sortedPlayers 
+        listEl.innerHTML = sortedPlayers
             .filter(p => tempParticipants.includes(String(p.id)))
             .map(p => {
                 const safeName = escapeHTML(p.name);
@@ -1513,7 +1566,7 @@ function processGame(gameId) {
     if (!checkAdmin()) return;
     const date = document.getElementById('g-date').value;
     const opponent = document.getElementById('g-opponent').value;
-    if(!date || !opponent) return alert("日付と相手名は必須です");
+    if (!date || !opponent) return alert("日付と相手名は必須です");
 
     const existingGame = gameId ? games.find(x => x.id === gameId) : null;
 
@@ -1527,7 +1580,7 @@ function processGame(gameId) {
         score: existingGame ? existingGame.score : { us: 0, them: 0 },
         innings: existingGame ? existingGame.innings : Array(9).fill().map(() => ({ us: "", them: "" })),
         lineup: existingGame ? (existingGame.lineup || []) : [],
-        pitchers: existingGame ? (existingGame.pitchers || []) : [], 
+        pitchers: existingGame ? (existingGame.pitchers || []) : [],
         atBatViewMode: existingGame ? (existingGame.atBatViewMode || 'paper') : 'paper',
         isFinished: existingGame ? existingGame.isFinished : false
     };
@@ -1549,15 +1602,15 @@ function changeGameYear(year) {
 
 function renderGameList() {
     const container = document.getElementById('game-list-container');
-    if(!container) return;
-    
+    if (!container) return;
+
     const years = [...new Set(games.map(g => g.date.substring(0, 4)))].sort((a, b) => b - a);
 
-    const optionsHtml = `<option value="all" ${currentGameYear==='all'?'selected':''}>通算</option>` +
-        years.map(y => `<option value="${y}" ${currentGameYear===String(y)?'selected':''}>${y}年</option>`).join('');
+    const optionsHtml = `<option value="all" ${currentGameYear === 'all' ? 'selected' : ''}>通算</option>` +
+        years.map(y => `<option value="${y}" ${currentGameYear === String(y) ? 'selected' : ''}>${y}年</option>`).join('');
 
     const gSelect = document.getElementById('game-year-select');
-    if(gSelect) gSelect.innerHTML = optionsHtml;
+    if (gSelect) gSelect.innerHTML = optionsHtml;
 
     const targetGames = games.filter(g => {
         if (currentGameYear === "all") return true;
@@ -1565,7 +1618,7 @@ function renderGameList() {
     });
 
     const emptyMsg = '<p class="empty-message">対象の試合がありません</p>';
-    if(targetGames.length === 0) {
+    if (targetGames.length === 0) {
         container.innerHTML = emptyMsg;
         return;
     }
@@ -1573,7 +1626,7 @@ function renderGameList() {
     const sortedGames = [...targetGames].sort((a, b) => {
         const dateDiff = new Date(b.date) - new Date(a.date);
         if (dateDiff === 0) {
-            return b.id - a.id; 
+            return b.id - a.id;
         }
         return dateDiff;
     });
@@ -1582,7 +1635,7 @@ function renderGameList() {
         const safeOpponent = escapeHTML(g.opponent);
         const safeLocation = escapeHTML(g.location);
         const resultText = g.isFinished ? (g.score.us > g.score.them ? ' (勝)' : g.score.us < g.score.them ? ' (敗)' : ' (分)') : ' (未完了)';
-        const pCount = g.participants ? g.participants.length : 0; 
+        const pCount = g.participants ? g.participants.length : 0;
         const gameReportBtnHtml = (currentTeamMode === 'cloud')
             ? `<button class="btn-small-action btn-small-dark w-100 p-10" onclick="showGameReportModal(${g.id})">📄 試合結果レポート出力 (PDF / 画像)</button>`
             : "";
@@ -1626,7 +1679,7 @@ function showLineupModal(gameId) {
     currentGameForScore = games.find(game => game.id === gameId);
     tempLineup = JSON.parse(JSON.stringify(currentGameForScore.lineup || []));
     if (tempLineup.length === 0) {
-        for(let i=0; i<9; i++) tempLineup.push({ playerId: "", position: "", results: [] });
+        for (let i = 0; i < 9; i++) tempLineup.push({ playerId: "", position: "", results: [] });
     }
     document.getElementById('modal-title').innerText = `スタメン設定 (vs ${currentGameForScore.opponent})`;
     document.getElementById('modal-body').innerHTML = `
@@ -1657,7 +1710,7 @@ function renderLineupRows() {
     tempLineup.forEach((item, index) => {
         const row = document.createElement('div');
         row.className = "lineup-row";
-        
+
         const removeBtnHtml = index >= 9 ? `<button class="btn-remove-row admin-only" onclick="removeLineupRow(${index})">✖</button>` : ``;
 
         row.innerHTML = `
@@ -1670,7 +1723,7 @@ function renderLineupRows() {
                     }
 
                     const isSelectedElsewhere = tempLineup.some((t, i) => i !== index && String(t.playerId) === String(p.id));
-                    if (isSelectedElsewhere) return ''; 
+                    if (isSelectedElsewhere) return '';
                     const pStatus = (p.status === "現役" || !p.status) ? "" : ` (${p.status})`;
                     const safeName = escapeHTML(p.name);
                     return `<option value="${p.id}" ${String(p.id) === String(item.playerId) ? 'selected' : ''}>[${p.number === "無" ? "無" : '#' + p.number}] ${safeName}${pStatus}</option>`;
@@ -1692,9 +1745,18 @@ function renderLineupRows() {
     });
 }
 
-function updateTempLineup(index, key, value) { tempLineup[index][key] = value; if (key === 'playerId' || key === 'position') renderLineupRows(); }
-function addLineupRow() { tempLineup.push({ playerId: "", position: "", results: [] }); renderLineupRows(); }
-function removeLineupRow(index) { tempLineup.splice(index, 1); renderLineupRows(); }
+function updateTempLineup(index, key, value) {
+    tempLineup[index][key] = value;
+    if (key === 'playerId' || key === 'position') renderLineupRows();
+}
+function addLineupRow() {
+    tempLineup.push({ playerId: "", position: "", results: [] });
+    renderLineupRows();
+}
+function removeLineupRow(index) {
+    tempLineup.splice(index, 1);
+    renderLineupRows();
+}
 
 function saveLineup() {
     if (!checkAdmin()) return;
@@ -1709,7 +1771,7 @@ function showPitcherModal(gameId) {
     currentGameForScore = games.find(g => g.id === gameId);
     if (!currentGameForScore.pitchers) currentGameForScore.pitchers = [];
     tempPitchers = JSON.parse(JSON.stringify(currentGameForScore.pitchers));
-    if (tempPitchers.length === 0) tempPitchers.push({ playerId: "", innings: "", outs: "0", hits: "0", er: "0", so: "0", bb: "0" }); 
+    if (tempPitchers.length === 0) tempPitchers.push({ playerId: "", innings: "", outs: "0", hits: "0", er: "0", so: "0", bb: "0" });
     document.getElementById('modal-title').innerText = `投手成績 (vs ${currentGameForScore.opponent})`;
     document.getElementById('modal-body').innerHTML = `
         <div class="edit-form">
@@ -1736,21 +1798,21 @@ function showPitcherModal(gameId) {
 function renderPitcherRows() {
     const wrapper = document.getElementById('pitcher-wrapper');
     wrapper.innerHTML = "";
-    
+
     const isAdmin = isCurrentUserAdmin();
-    let totalOutsAll = 0; 
+    let totalOutsAll = 0;
 
     tempPitchers.forEach((item, index) => {
         const row = document.createElement('div');
         row.className = "pitcher-row mb-10";
-        
+
         let currentTotalOuts = (parseInt(item.innings) || 0) * 3 + (parseInt(item.outs) || 0);
-        totalOutsAll += currentTotalOuts; 
+        totalOutsAll += currentTotalOuts;
         let innDisp = Math.floor(currentTotalOuts / 3);
         let outDisp = currentTotalOuts % 3;
         let displayOuts = `${innDisp}回 ${outDisp}/3`;
-        if(currentTotalOuts === 0) displayOuts = "0/3";
-        
+        if (currentTotalOuts === 0) displayOuts = "0/3";
+
         const createCounter = (label, key, valText, isWide = false) => {
             const wideClass = isWide ? "pitcher-val-wide" : "";
             if (!isAdmin) {
@@ -1779,7 +1841,7 @@ function renderPitcherRows() {
                     <option value="">-- 投手を選択 --</option>
                     ${players.map(p => {
                         const isSelected = tempPitchers.some((t, i) => i !== index && String(t.playerId) === String(p.id));
-                        if (isSelected) return ''; 
+                        if (isSelected) return '';
                         const pStatus = (p.status === "現役" || !p.status) ? "" : ` (${p.status})`;
                         const safeName = escapeHTML(p.name);
                         return `<option value="${p.id}" ${String(p.id) === String(item.playerId) ? 'selected' : ''}>[${p.number === "無" ? "無" : '#' + p.number}] ${safeName}${pStatus}</option>`;
@@ -1808,16 +1870,15 @@ function renderPitcherRows() {
 
 function adjustPitcherStat(index, key, delta) {
     if (!checkAdmin()) return;
-    
+
     if (key === 'outs') {
         let currentTotalOuts = (parseInt(tempPitchers[index].innings) || 0) * 3 + (parseInt(tempPitchers[index].outs) || 0);
         currentTotalOuts += delta;
         if (currentTotalOuts < 0) currentTotalOuts = 0;
-        
+
         tempPitchers[index].innings = Math.floor(currentTotalOuts / 3).toString();
         tempPitchers[index].outs = (currentTotalOuts % 3).toString();
-    } 
-    else {
+    } else {
         let currentVal = parseInt(tempPitchers[index][key]) || 0;
         currentVal += delta;
         if (currentVal < 0) currentVal = 0;
@@ -1826,12 +1887,18 @@ function adjustPitcherStat(index, key, delta) {
     renderPitcherRows();
 }
 
-function updatePitcher(index, key, value) { tempPitchers[index][key] = value; if (key === 'playerId') renderPitcherRows(); }
-function addPitcherRow() { 
-    tempPitchers.push({ playerId: "", innings: "", outs: "0", hits: "0", er: "0", so: "0", bb: "0" }); 
-    renderPitcherRows(); 
+function updatePitcher(index, key, value) {
+    tempPitchers[index][key] = value;
+    if (key === 'playerId') renderPitcherRows();
 }
-function removePitcherRow(index) { tempPitchers.splice(index, 1); renderPitcherRows(); }
+function addPitcherRow() {
+    tempPitchers.push({ playerId: "", innings: "", outs: "0", hits: "0", er: "0", so: "0", bb: "0" });
+    renderPitcherRows();
+}
+function removePitcherRow(index) {
+    tempPitchers.splice(index, 1);
+    renderPitcherRows();
+}
 function savePitchers() {
     if (!checkAdmin()) return;
     const filtered = tempPitchers.filter(item => item.playerId !== "");
@@ -1844,17 +1911,17 @@ function getScoreBannerHtml() {
     const g = currentGameForScore;
     if (!g) return '';
     if (!g.innings) g.innings = Array(9).fill().map(() => ({ us: "", them: "" }));
-    
+
     let totalUs = g.innings.reduce((sum, inn) => sum + (parseInt(inn.us) || 0), 0);
     let totalThem = g.innings.reduce((sum, inn) => sum + (parseInt(inn.them) || 0), 0);
-    
+
     const isUsBattingFirst = g.side === "先攻";
 
     const leftName = isUsBattingFirst ? "自チーム(先攻)" : "相手(先攻)";
     const rightName = isUsBattingFirst ? "相手(後攻)" : "自チーム(後攻)";
     const leftScore = isUsBattingFirst ? totalUs : totalThem;
     const rightScore = isUsBattingFirst ? totalThem : totalUs;
-    
+
     return `
         <div class="current-score-banner">
             <div class="current-score-text">
@@ -1886,7 +1953,7 @@ function setAtBatView(mode) {
 
 function renderAtBatMatrix() {
     const g = currentGameForScore;
-    const viewMode = g.atBatViewMode || 'paper'; 
+    const viewMode = g.atBatViewMode || 'paper';
 
     let toggleHtml = `
         <div class="view-toggle-container">
@@ -1901,8 +1968,8 @@ function renderAtBatMatrix() {
 
     if (viewMode === 'paper') {
         let maxInning = Math.max(9, g.innings ? g.innings.length : 9);
-        let cycleMap = {}; 
-        
+        let cycleMap = {};
+
         g.lineup.forEach(item => {
             let playerCycles = {};
             (item.results || []).forEach(res => {
@@ -1916,10 +1983,10 @@ function renderAtBatMatrix() {
         });
 
         let columns = [];
-        let headerColumns = []; 
+        let headerColumns = [];
         for (let i = 1; i <= maxInning; i++) {
             let cycles = cycleMap[i] || 1;
-            headerColumns.push({ inning: i, count: cycles }); 
+            headerColumns.push({ inning: i, count: cycles });
             for (let c = 0; c < cycles; c++) { columns.push({ inning: i, cycle: c }); }
         }
 
@@ -1936,10 +2003,10 @@ function renderAtBatMatrix() {
             const safeName = escapeHTML(pName);
             let colsHtml = columns.map(col => {
                 let playerAtBatsInInning = (item.results || []).filter(r => (r.inning || 1) == col.inning);
-                let resData = playerAtBatsInInning[col.cycle]; 
+                let resData = playerAtBatsInInning[col.cycle];
 
                 if (resData) {
-                    let originalIndex = item.results.indexOf(resData); 
+                    let originalIndex = item.results.indexOf(resData);
                     const text = resData.result || "";
                     const rbiText = resData.rbi > 0 ? `<span class="rbi-text">${resData.rbi}打点</span>` : "";
                     const runText = resData.runs > 0 ? `<span class="runs-text">生還</span>` : "";
@@ -1949,21 +2016,20 @@ function renderAtBatMatrix() {
                     return `<td class="atbat-cell" onclick="openAtBatInput(${lineIdx}, null, ${col.inning})"></td>`;
                 }
             }).join('');
-            return `<tr><td class="td-center-bold">${lineIdx+1}</td><td class="team-name">${safeName}<br><span class="player-pos-sub">${item.position}</span></td>${colsHtml}</tr>`;
+            return `<tr><td class="td-center-bold">${lineIdx + 1}</td><td class="team-name">${safeName}<br><span class="player-pos-sub">${item.position}</span></td>${colsHtml}</tr>`;
         }).join('');
-
     } else {
         let maxCols = 5;
         g.lineup.forEach(item => { if (item.results.length >= maxCols) maxCols = item.results.length + 1; });
         currentAtBatColumns = maxCols;
 
-        for(let i=0; i<currentAtBatColumns; i++) headerHtml += `<th>第${i+1}打席</th>`;
+        for (let i = 0; i < currentAtBatColumns; i++) headerHtml += `<th>第${i + 1}打席</th>`;
 
         rowsHtml = g.lineup.map((item, lineIdx) => {
             const pName = players.find(p => String(p.id) === String(item.playerId))?.name || "不明";
             const safeName = escapeHTML(pName);
             let colsHtml = "";
-            for(let atBatIdx=0; atBatIdx<currentAtBatColumns; atBatIdx++) {
+            for (let atBatIdx = 0; atBatIdx < currentAtBatColumns; atBatIdx++) {
                 const resData = item.results[atBatIdx];
                 const innBadge = resData && resData.inning ? `<span class="inning-badge">[${resData.inning}回]</span><br>` : "";
                 const text = resData && resData.result ? resData.result : "";
@@ -1973,7 +2039,7 @@ function renderAtBatMatrix() {
                 const isFilled = text !== "" ? "filled" : "";
                 colsHtml += `<td class="atbat-cell ${isFilled}" onclick="openAtBatInput(${lineIdx}, ${atBatIdx}, null)">${innBadge}${text}${rbiText}${runText}${stealText}</td>`;
             }
-            return `<tr><td class="td-center-bold">${lineIdx+1}</td><td class="team-name">${safeName}<br><span class="player-pos-sub">${item.position}</span></td>${colsHtml}</tr>`;
+            return `<tr><td class="td-center-bold">${lineIdx + 1}</td><td class="team-name">${safeName}<br><span class="player-pos-sub">${item.position}</span></td>${colsHtml}</tr>`;
         }).join('');
 
         listModeBtnsHtml = `
@@ -2010,10 +2076,17 @@ function renderAtBatMatrix() {
 }
 
 function removeAtBatColumn() {
-    if (currentAtBatColumns > 1) { currentAtBatColumns--; renderAtBatMatrix(); } 
-    else alert("これ以上打席列を削除できません。");
+    if (currentAtBatColumns > 1) {
+        currentAtBatColumns--;
+        renderAtBatMatrix();
+    } else {
+        alert("これ以上打席列を削除できません。");
+    }
 }
-function addAtBatColumn() { currentAtBatColumns++; renderAtBatMatrix(); }
+function addAtBatColumn() {
+    currentAtBatColumns++;
+    renderAtBatMatrix();
+}
 
 function openAtBatInput(lineIdx, atBatIdx, targetInning) {
     if (!isCurrentUserAdmin()) return alert("【閲覧専用モード】\nこの操作は管理者のみ可能です。");
@@ -2022,9 +2095,9 @@ function openAtBatInput(lineIdx, atBatIdx, targetInning) {
     const item = g.lineup[lineIdx];
     const player = players.find(p => String(p.id) === String(item.playerId));
     const pName = player ? player.name : "不明";
-    
+
     const isNewInPaper = (atBatIdx === null);
-    
+
     let defaultInning = targetInning;
     if (!defaultInning) {
         let prevLineIdx = lineIdx - 1;
@@ -2038,15 +2111,15 @@ function openAtBatInput(lineIdx, atBatIdx, targetInning) {
 
     const currentRes = isNewInPaper
         ? { result: "", rbi: 0, runs: 0, steal: 0, inning: defaultInning }
-        : (item.results[atBatIdx] || { result: "", rbi: 0, runs: 0, steal: 0, inning: defaultInning }); 
+        : (item.results[atBatIdx] || { result: "", rbi: 0, runs: 0, steal: 0, inning: defaultInning });
 
     // 案B：犠打と犠飛を分割（過去データの「犠打・犠飛」が残っている場合も表示互換を維持）
     const resultOptions = ['', '単打', '二塁打', '三塁打', '本塁打', '四死球', '三振', '内野ゴロ', '内野フライ', '外野フライ', 'エラー出塁', '犠打', '犠飛'];
     if (currentRes.result === '犠打・犠飛') {
         resultOptions.push('犠打・犠飛');
     }
-    
-    let titleText = viewMode === 'paper' ? `【${currentRes.inning}回】 ${pName}` : `第${atBatIdx+1}打席: ${pName}`;
+
+    let titleText = viewMode === 'paper' ? `【${currentRes.inning}回】 ${pName}` : `第${atBatIdx + 1}打席: ${pName}`;
 
     document.getElementById('modal-title').innerText = titleText;
     document.getElementById('modal-body').innerHTML = `
@@ -2054,7 +2127,7 @@ function openAtBatInput(lineIdx, atBatIdx, targetInning) {
             <div class="flex-gap-8 mt-10">
                 <div class="flex-1"><label>イニング:</label>
                     <select id="ab-inning" class="large-select w-100">
-                        ${[1,2,3,4,5,6,7,8,9,10,11,12].map(n => `<option value="${n}" ${Number(currentRes.inning) === n ? 'selected' : ''}>${n}回</option>`).join('')}
+                        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => `<option value="${n}" ${Number(currentRes.inning) === n ? 'selected' : ''}>${n}回</option>`).join('')}
                     </select>
                 </div>
                 <div class="flex-2"><label>結果:</label>
@@ -2066,13 +2139,13 @@ function openAtBatInput(lineIdx, atBatIdx, targetInning) {
 
             <div class="flex-gap-8 mt-10">
                 <div class="flex-1"><label>打点:</label>
-                    <select id="ab-rbi" class="large-select w-100">${[0,1,2,3,4].map(n => `<option value="${n}" ${Number(currentRes.rbi) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+                    <select id="ab-rbi" class="large-select w-100">${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${Number(currentRes.rbi) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
                 </div>
                 <div class="flex-1"><label>得点(生還):</label>
-                    <select id="ab-runs" class="large-select w-100">${[0,1].map(n => `<option value="${n}" ${Number(currentRes.runs) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+                    <select id="ab-runs" class="large-select w-100">${[0, 1].map(n => `<option value="${n}" ${Number(currentRes.runs) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
                 </div>
                 <div class="flex-1"><label>盗塁:</label>
-                    <select id="ab-steal" class="large-select w-100">${[0,1,2,3,4].map(n => `<option value="${n}" ${Number(currentRes.steal) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+                    <select id="ab-steal" class="large-select w-100">${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${Number(currentRes.steal) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
                 </div>
             </div>
             
@@ -2095,15 +2168,15 @@ function openAtBatInput(lineIdx, atBatIdx, targetInning) {
 
 function saveAndPrevAtBat(lineIdx, atBatIdx) {
     if (!checkAdmin()) return;
-    
+
     const targetInning = Number(document.getElementById('ab-inning').value);
     const viewMode = currentGameForScore.atBatViewMode || 'paper';
-    
+
     const currentResultVal = document.getElementById('ab-result').value;
     if (atBatIdx !== null || currentResultVal !== "") {
         saveAtBatInput(lineIdx, atBatIdx);
     }
-    
+
     let prevLine = lineIdx - 1;
     if (prevLine < 0) prevLine = currentGameForScore.lineup.length - 1;
     const prevResults = currentGameForScore.lineup[prevLine].results || [];
@@ -2125,7 +2198,7 @@ function saveAndPrevAtBat(lineIdx, atBatIdx) {
 
 function saveAndNextAtBat(lineIdx, atBatIdx) {
     if (!checkAdmin()) return;
-    
+
     const targetInning = Number(document.getElementById('ab-inning').value);
     const viewMode = currentGameForScore.atBatViewMode || 'paper';
 
@@ -2133,7 +2206,7 @@ function saveAndNextAtBat(lineIdx, atBatIdx) {
     if (atBatIdx !== null || currentResultVal !== "") {
         saveAtBatInput(lineIdx, atBatIdx);
     }
-    
+
     let nextLine = lineIdx + 1;
     if (nextLine >= currentGameForScore.lineup.length) nextLine = 0;
     const nextResults = currentGameForScore.lineup[nextLine].results || [];
@@ -2150,10 +2223,10 @@ function saveAndNextAtBat(lineIdx, atBatIdx) {
 function saveAtBatInput(lineIdx, atBatIdx) {
     if (!checkAdmin()) return;
     let inningVal = Number(document.getElementById('ab-inning').value);
-    let newData = { 
-        result: document.getElementById('ab-result').value, 
-        rbi: Number(document.getElementById('ab-rbi').value), 
-        runs: Number(document.getElementById('ab-runs').value), 
+    let newData = {
+        result: document.getElementById('ab-result').value,
+        rbi: Number(document.getElementById('ab-rbi').value),
+        runs: Number(document.getElementById('ab-runs').value),
         steal: Number(document.getElementById('ab-steal').value),
         inning: inningVal
     };
@@ -2163,15 +2236,15 @@ function saveAtBatInput(lineIdx, atBatIdx) {
     } else {
         currentGameForScore.lineup[lineIdx].results[atBatIdx] = newData;
     }
-    currentGameForScore.lineup[lineIdx].results.sort((a, b) => (a.inning || 1) - (b.inning || 1)); 
+    currentGameForScore.lineup[lineIdx].results.sort((a, b) => (a.inning || 1) - (b.inning || 1));
     saveAndRefreshGames();
-    renderAtBatMatrix(); 
+    renderAtBatMatrix();
 }
 
 function clearAtBatInput(lineIdx, atBatIdx) {
     if (!checkAdmin()) return;
     if (atBatIdx !== null) {
-        currentGameForScore.lineup[lineIdx].results.splice(atBatIdx, 1); 
+        currentGameForScore.lineup[lineIdx].results.splice(atBatIdx, 1);
     }
     saveAndRefreshGames();
     renderAtBatMatrix();
@@ -2196,7 +2269,7 @@ function showScoreInputModal(gameId) {
     ` : "";
 
     document.getElementById('modal-title').innerText = "イニングスコア入力";
-    
+
     const safeOpponent = escapeHTML(currentGameForScore.opponent);
 
     document.getElementById('modal-body').innerHTML = `
@@ -2254,11 +2327,11 @@ function jumpFromScoreTo(destination, gameId) {
         g.score.them = g.innings.reduce((sum, inn) => sum + (parseInt(inn.them) || 0), 0);
         const finishCheckbox = document.getElementById('s-finished');
         applyFinishedCheckboxToGame(g, finishCheckbox);
-        
-        saveAndRefreshGames(); 
+
+        saveAndRefreshGames();
         updateTeamRecord();
     }
-    
+
     if (destination === 'atbat') {
         showAtBatMatrixModal(gameId);
     } else if (destination === 'pitcher') {
@@ -2267,8 +2340,12 @@ function jumpFromScoreTo(destination, gameId) {
 }
 
 function removeInning() {
-    if (currentGameForScore.innings.length > 1) { currentGameForScore.innings.pop(); renderScoreBoardTable(); } 
-    else alert("これ以上イニングを削除できません。");
+    if (currentGameForScore.innings.length > 1) {
+        currentGameForScore.innings.pop();
+        renderScoreBoardTable();
+    } else {
+        alert("これ以上イニングを削除できません。");
+    }
 }
 
 function renderScoreBoardTable() {
@@ -2279,7 +2356,7 @@ function renderScoreBoardTable() {
 
     const createCounterHtml = (index, team, value) => {
         const valStr = (value === "" || value === undefined) ? "0" : value;
-        if (!isAdmin) return `<span class="score-value">${valStr}</span>`; 
+        if (!isAdmin) return `<span class="score-value">${valStr}</span>`;
 
         return `
             <div class="score-counter-vertical">
@@ -2301,7 +2378,7 @@ function renderScoreBoardTable() {
 
     const myTeamFull = document.getElementById('team-name-input').value || "自チーム";
     const myTeamInitial = escapeHTML(myTeamFull.charAt(0));
-    
+
     const opponentFull = g.opponent || "相手";
     const opponentInitial = escapeHTML(opponentFull.charAt(0));
 
@@ -2326,14 +2403,17 @@ function adjustInningScore(index, team, delta) {
     if (!checkAdmin()) return;
     const currentVal = parseInt(currentGameForScore.innings[index][team]) || 0;
     let newVal = currentVal + delta;
-    
-    if (newVal < 0) newVal = 0; 
-    
+
+    if (newVal < 0) newVal = 0;
+
     currentGameForScore.innings[index][team] = String(newVal);
-    renderScoreBoardTable(); 
+    renderScoreBoardTable();
 }
 
-function addInning() { currentGameForScore.innings.push({ us: "", them: "" }); renderScoreBoardTable(); }
+function addInning() {
+    currentGameForScore.innings.push({ us: "", them: "" });
+    renderScoreBoardTable();
+}
 
 function saveScoreBoard() {
     if (!checkAdmin()) return;
@@ -2349,19 +2429,19 @@ function saveScoreBoard() {
 
 function deleteGame(id) {
     if (!checkAdmin()) return;
-    
-    if(confirm("この試合情報を完全に削除しますか？\n（※入力済みの成績データもすべて消去されます）")) {
+
+    if (confirm("この試合情報を完全に削除しますか？\n（※入力済みの成績データもすべて消去されます）")) {
         games = games.filter(g => g.id !== id);
         saveAndRefreshGames();
         updateTeamRecord();
-        
+
         closeModal();
     }
 }
 
 // Firebaseへの保存とローカル（体験版 / チュートリアル）への保存を分岐させる
 async function saveAndRefreshPlayers() {
-    renderPlayerList(); 
+    renderPlayerList();
     if (currentTeamMode === 'tutorial') {
         updateLocalTeamData(TEST_TEAM_KEY, 'players', players);
         return;
@@ -2371,14 +2451,14 @@ async function saveAndRefreshPlayers() {
         return;
     }
     if (currentTeamId && currentTeamMode === 'cloud') {
-        try { await db.collection("teams").doc(currentTeamId).update({ players: players }); } 
-        catch(e) { console.error("選手保存エラー", e); }
+        try { await db.collection("teams").doc(currentTeamId).update({ players: players }); }
+        catch (e) { console.error("選手保存エラー", e); }
     }
 }
 
 async function saveAndRefreshGames() {
     renderGameList();
-    renderStatsPage(); 
+    renderStatsPage();
     updateTrialBanner();
     if (currentTeamMode === 'tutorial') {
         updateLocalTeamData(TEST_TEAM_KEY, 'games', games);
@@ -2389,8 +2469,8 @@ async function saveAndRefreshGames() {
         return;
     }
     if (currentTeamId && currentTeamMode === 'cloud') {
-        try { await db.collection("teams").doc(currentTeamId).update({ games: games }); } 
-        catch(e) { console.error("試合保存エラー", e); }
+        try { await db.collection("teams").doc(currentTeamId).update({ games: games }); }
+        catch (e) { console.error("試合保存エラー", e); }
     }
 }
 
@@ -2465,21 +2545,19 @@ function showHelpModal(pageId) {
             title: "成績の使い方",
             content: `
                 <div class="help-content-modal">
-                    <p>・「終了済」になった試合のデータから、<strong>個人の打撃成績（出塁率・OPS含む）と投手成績を自動で計算</strong>して表示します。</p>
+                    <p>・「終了済」になった試合のデータと取り込んだ過去成績から、<strong>個人の打撃成績（出塁率・OPS含む）と投手成績を自動で計算</strong>して表示します。</p>
                     <p>・「表示年」のプルダウンで年ごとの成績に絞り込めます。</p>
                     <p>・管理者は<strong>「⚙️ 規定値設定」</strong>から、規定打席・規定投球回を「試合数 × 倍率（切り捨て）」または「直接指定（固定値）」で設定できます。</p>
-                    <p>・規定値が設定されている場合、初期状態では規定到達者のみ表示されます。<strong>「規定未到達者も含む」</strong>にチェックを入れると全員を確認できます。</p>
-                    <p>・<strong>「👤 助っ人：含めない／含める」</strong>ボタンで、助っ人（背番号100番以上）の表示を切り替えられます（初期は非表示）。</p>
-                    <p>・表の項目名（打率・OPS・本塁打・奪三振など）をタップすると、その項目の成績が良い順に並び替えできます。</p>
-                    <p>・通常チームでは<strong>「シーズン総括レポート出力」</strong>から、部門別タイトル表彰（規定適用）と全選手の成績一覧を画像（PNG）またはPDFで出力できます。</p>
-                    <p>・投手の「防御率」は、試合全体の失点ではなく、投手成績で入力した<strong>「自責点」</strong>をもとに計算されます。</p>
+                    <p>・<strong>「規定未到達」「助っ人」</strong>のボタンをタップすると、表示対象をワンタップで切り替えられます。</p>
+                    <p>・管理者は<strong>「📥 過去成績インポート / 管理 (CSV)」</strong>から、過去年度の年間成績やチーム戦績を一括取り込みできます。</p>
+                    <p>・通常チームでは<strong>「シーズン総括レポート出力」</strong>から、部門別タイトル表彰（規定適用）と規定到達／未到達に分けた成績一覧を画像（PNG）またはPDFで出力できます。</p>
                 </div>`
         }
     };
-    
+
     const data = helpData[pageId];
     if (!data) return;
-    
+
     document.getElementById('modal-title').innerText = data.title;
     document.getElementById('modal-body').innerHTML = data.content;
     document.getElementById('modal-overlay').style.display = 'flex';
@@ -2490,9 +2568,13 @@ function showHelpModal(pageId) {
  */
 function updateTeamRecord() {
     const el = document.getElementById('team-record');
-    if(!el) return;
+    if (!el) return;
     const finishedGames = games.filter(g => g.isFinished);
-    const years = [...new Set(finishedGames.map(g => g.date.substring(0, 4)))].sort((a, b) => b - a);
+    const legacyRecords = (legacyStats && legacyStats.teamRecords) ? legacyStats.teamRecords : {};
+
+    const yearSet = new Set(finishedGames.map(g => g.date.substring(0, 4)));
+    Object.keys(legacyRecords).forEach(y => yearSet.add(String(y)));
+    const years = [...yearSet].sort((a, b) => b - a);
 
     let selectEl = document.getElementById('record-year-select');
     if (!selectEl) {
@@ -2505,17 +2587,26 @@ function updateTeamRecord() {
         };
         el.parentNode.insertBefore(selectEl, el);
     }
-    
-    selectEl.innerHTML = `<option value="all" ${currentRecordYear==='all'?'selected':''}>通算成績</option>` +
-        years.map(y => `<option value="${y}" ${currentRecordYear===String(y)?'selected':''}>${y}年</option>`).join('');
+
+    selectEl.innerHTML = `<option value="all" ${currentRecordYear === 'all' ? 'selected' : ''}>通算成績</option>` +
+        years.map(y => `<option value="${y}" ${currentRecordYear === String(y) ? 'selected' : ''}>${y}年</option>`).join('');
 
     let wins = 0, losses = 0, draws = 0;
     finishedGames.forEach(g => {
-        if(currentRecordYear !== "all" && g.date.substring(0, 4) !== currentRecordYear) return;
-        if(g.score.us > g.score.them) wins++;
-        else if(g.score.us < g.score.them) losses++;
+        if (currentRecordYear !== "all" && g.date.substring(0, 4) !== currentRecordYear) return;
+        if (g.score.us > g.score.them) wins++;
+        else if (g.score.us < g.score.them) losses++;
         else draws++;
     });
+
+    Object.entries(legacyRecords).forEach(([y, rec]) => {
+        if (currentRecordYear !== "all" && String(y) !== currentRecordYear) return;
+        if (!rec) return;
+        wins += (parseInt(rec.wins, 10) || 0);
+        losses += (parseInt(rec.losses, 10) || 0);
+        draws += (parseInt(rec.draws, 10) || 0);
+    });
+
     el.innerText = `${wins}勝 ${losses}敗 ${draws}分`;
 }
 
@@ -2529,17 +2620,22 @@ function toggleIncludeUnqualified() {
     renderStatsPage();
 }
 
+function toggleIncludeAssistantStats() {
+    includeAssistantStats = !includeAssistantStats;
+    renderStatsPage();
+}
+
 // 🌟 規定値の詳細確認モーダル（全員閲覧可・管理者は設定画面へ遷移可能）
 function showRegulationInfoModal() {
-    const { targetGames } = calculateStatsData(currentStatsYear);
+    const { teamRecord } = calculateStatsData(currentStatsYear);
     const yearLabel = currentStatsYear === 'all' ? '通算' : `${currentStatsYear}年`;
-    const reg = calculateRegulationValues(targetGames.length);
+    const reg = calculateRegulationValues(teamRecord.total);
 
     document.getElementById('modal-title').innerText = "適用中の規定値";
     document.getElementById('modal-body').innerHTML = `
         <div class="edit-form">
             <div class="pdf-modal-info">
-                対象：${yearLabel}（終了済み ${targetGames.length}試合）
+                対象：${yearLabel}（全 ${teamRecord.total}試合）
             </div>
             <div class="pdf-reg-summary">
                 <strong>現在の規定条件</strong><br>
@@ -2564,6 +2660,7 @@ function showStatsTableInfoModal(type) {
     const detailHtml = isBatting
         ? `
             <p class="help-section-title text-blue">【打撃指標の補足】</p>
+            <p>・<strong>犠打／犠飛：</strong> 犠打＝犠牲バント、犠飛＝犠牲フライを表します。</p>
             <p>・<strong>出塁率：</strong>（安打＋四死球）÷（打数＋四死球＋犠飛）</p>
             <p>・<strong>OPS：</strong> 出塁率 ＋ 長打率（打者の総合的な攻撃力を示す指標）</p>
             <p>・<strong>横スクロール：</strong> 表を横に動かしても「氏名」列は左端に固定されます。</p>
@@ -2589,11 +2686,6 @@ function showStatsTableInfoModal(type) {
         </div>
     `;
     document.getElementById('modal-overlay').style.display = 'flex';
-}
-
-function toggleIncludeAssistantStats() {
-    includeAssistantStats = !includeAssistantStats;
-    renderStatsPage();
 }
 
 /**
@@ -2685,12 +2777,12 @@ function updateRegulationModalPreview() {
         ipFixed: normalizeRegulationFixed(document.getElementById('modal-reg-ip-fixed')?.value)
     };
 
-    const { targetGames } = calculateStatsData(currentStatsYear);
+    const { teamRecord } = calculateStatsData(currentStatsYear);
     const yearLabel = currentStatsYear === 'all' ? '通算' : `${currentStatsYear}年`;
-    const reg = calculateRegulationValues(targetGames.length, draftConfig);
+    const reg = calculateRegulationValues(teamRecord.total, draftConfig);
 
     previewEl.innerHTML = `
-        <strong>現在の表示年（${yearLabel}・${targetGames.length}試合）での適用値：</strong><br>
+        <strong>現在の表示年（${yearLabel}・${teamRecord.total}試合）での適用値：</strong><br>
         ・規定打席：${reg.paDetailLabel}<br>
         ・規定投球回：${reg.ipDetailLabel}
     `;
@@ -2750,11 +2842,15 @@ const battingDefaultSortDir = {
     pa: "desc",
     ab: "desc",
     hits: "desc",
+    doubles: "desc",
+    triples: "desc",
     hr: "desc",
     rbi: "desc",
     runs: "desc",
     sb: "desc",
     bb: "desc",
+    sh: "desc",
+    sf: "desc",
     so: "asc" // 三振は少ないほど好成績
 };
 
@@ -2788,10 +2884,19 @@ function sortStats(type, key) {
     renderStatsPage();
 }
 
-// 成績集計の共通ロジック（画面表示・レポート出力で共用）
+// 成績集計の共通ロジック（アプリ試合データ＋過去CSV成績を合算）
 function calculateStatsData(year) {
     const finishedGames = games.filter(g => g.isFinished);
-    const years = [...new Set(finishedGames.map(g => g.date.substring(0, 4)))].sort((a, b) => b - a);
+    const legacyRecords = (legacyStats && legacyStats.teamRecords) ? legacyStats.teamRecords : {};
+    const legacyBatting = (legacyStats && Array.isArray(legacyStats.batting)) ? legacyStats.batting : [];
+    const legacyPitching = (legacyStats && Array.isArray(legacyStats.pitching)) ? legacyStats.pitching : [];
+
+    const yearSet = new Set(finishedGames.map(g => g.date.substring(0, 4)));
+    Object.keys(legacyRecords).forEach(y => yearSet.add(String(y)));
+    legacyBatting.forEach(item => { if (item && item.year) yearSet.add(String(item.year)); });
+    legacyPitching.forEach(item => { if (item && item.year) yearSet.add(String(item.year)); });
+    const years = [...yearSet].sort((a, b) => b - a);
+
     const targetGames = finishedGames.filter(g => year === "all" || g.date.substring(0, 4) === year);
 
     let wins = 0, losses = 0, draws = 0;
@@ -2799,6 +2904,15 @@ function calculateStatsData(year) {
         if (g.score.us > g.score.them) wins++;
         else if (g.score.us < g.score.them) losses++;
         else draws++;
+    });
+
+    // 過去年度のチーム戦績を合算
+    Object.entries(legacyRecords).forEach(([y, rec]) => {
+        if (year !== "all" && String(y) !== String(year)) return;
+        if (!rec) return;
+        wins += (parseInt(rec.wins, 10) || 0);
+        losses += (parseInt(rec.losses, 10) || 0);
+        draws += (parseInt(rec.draws, 10) || 0);
     });
 
     const playerStats = {};
@@ -2811,7 +2925,7 @@ function calculateStatsData(year) {
             furigana: p.furigana || p.name,
             number: p.number === "無" ? "-" : p.number,
             isAssistant: isAssistant,
-            games: 0, pa: 0, ab: 0, hits: 0, tb: 0, hr: 0, rbi: 0, runs: 0, sb: 0, bb: 0, so: 0, sf: 0
+            games: 0, pa: 0, ab: 0, hits: 0, doubles: 0, triples: 0, tb: 0, hr: 0, rbi: 0, runs: 0, sb: 0, bb: 0, so: 0, sh: 0, sf: 0
         };
         pitcherStats[p.id] = {
             id: p.id,
@@ -2823,6 +2937,7 @@ function calculateStatsData(year) {
         };
     });
 
+    // 1. アプリ内の試合データを集計
     targetGames.forEach(g => {
         if (g.lineup) {
             g.lineup.forEach(item => {
@@ -2840,9 +2955,9 @@ function calculateStatsData(year) {
                     if (r === '単打') {
                         playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 1;
                     } else if (r === '二塁打') {
-                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 2;
+                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].doubles++; playerStats[pid].tb += 2;
                     } else if (r === '三塁打') {
-                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 3;
+                        playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].triples++; playerStats[pid].tb += 3;
                     } else if (r === '本塁打') {
                         playerStats[pid].ab++; playerStats[pid].hits++; playerStats[pid].tb += 4; playerStats[pid].hr++;
                     } else if (['三振', '内野ゴロ', '内野フライ', '外野フライ', 'エラー出塁'].includes(r)) {
@@ -2850,10 +2965,12 @@ function calculateStatsData(year) {
                         if (r === '三振') playerStats[pid].so++;
                     } else if (r === '四死球') {
                         playerStats[pid].bb++;
+                    } else if (r === '犠打') {
+                        playerStats[pid].sh++;
                     } else if (r === '犠飛') {
                         playerStats[pid].sf++;
                     }
-                    // ※「犠打」および旧データ「犠打・犠飛」は打席(pa)のみ加算し、打数・犠飛の分母には含めない
+                    // ※旧データ「犠打・犠飛」は打席(pa)のみ加算し、打数・犠打・犠飛には含めない
                 });
                 if (playedInGame) playerStats[pid].games++;
             });
@@ -2870,6 +2987,51 @@ function calculateStatsData(year) {
                 pitcherStats[pid].bb += (parseInt(item.bb) || 0);
             });
         }
+    });
+
+    // 2. 過去CSV（打撃成績）を合算
+    legacyBatting.forEach(item => {
+        if (!item) return;
+        if (year !== "all" && String(item.year) !== String(year)) return;
+        const pid = item.playerId;
+        if (!pid || !playerStats[pid]) return;
+
+        const hits = parseInt(item.hits, 10) || 0;
+        const doubles = parseInt(item.doubles, 10) || 0;
+        const triples = parseInt(item.triples, 10) || 0;
+        const hr = parseInt(item.hr, 10) || 0;
+        const tb = hits + doubles + (triples * 2) + (hr * 3);
+
+        playerStats[pid].games += (parseInt(item.games, 10) || 0);
+        playerStats[pid].pa += (parseInt(item.pa, 10) || 0);
+        playerStats[pid].ab += (parseInt(item.ab, 10) || 0);
+        playerStats[pid].hits += hits;
+        playerStats[pid].doubles += doubles;
+        playerStats[pid].triples += triples;
+        playerStats[pid].hr += hr;
+        playerStats[pid].tb += tb;
+        playerStats[pid].rbi += (parseInt(item.rbi, 10) || 0);
+        playerStats[pid].runs += (parseInt(item.runs, 10) || 0);
+        playerStats[pid].sb += (parseInt(item.sb, 10) || 0);
+        playerStats[pid].bb += (parseInt(item.bb, 10) || 0);
+        playerStats[pid].sh += (parseInt(item.sh, 10) || 0);
+        playerStats[pid].sf += (parseInt(item.sf, 10) || 0);
+        playerStats[pid].so += (parseInt(item.so, 10) || 0);
+    });
+
+    // 3. 過去CSV（投手成績）を合算
+    legacyPitching.forEach(item => {
+        if (!item) return;
+        if (year !== "all" && String(item.year) !== String(year)) return;
+        const pid = item.playerId;
+        if (!pid || !pitcherStats[pid]) return;
+
+        pitcherStats[pid].games += (parseInt(item.games, 10) || 0);
+        pitcherStats[pid].outs += (parseInt(item.outs, 10) || 0);
+        pitcherStats[pid].hits += (parseInt(item.hits, 10) || 0);
+        pitcherStats[pid].so += (parseInt(item.so, 10) || 0);
+        pitcherStats[pid].bb += (parseInt(item.bb, 10) || 0);
+        pitcherStats[pid].er += (parseInt(item.er, 10) || 0);
     });
 
     let bStatsArray = Object.values(playerStats).map(s => {
@@ -2912,18 +3074,13 @@ function calculateStatsData(year) {
         return s;
     });
 
-    if (year !== "all") {
-        bStatsArray = bStatsArray.filter(s => s.games > 0);
-        pStatsArray = pStatsArray.filter(s => s.games > 0);
-    } else {
-        bStatsArray = bStatsArray.filter(s => s.pa > 0 || s.games > 0);
-        pStatsArray = pStatsArray.filter(s => s.outs > 0 || s.games > 0);
-    }
+    bStatsArray = bStatsArray.filter(s => s.pa > 0 || s.games > 0);
+    pStatsArray = pStatsArray.filter(s => s.outs > 0 || s.games > 0);
 
     return {
         years,
         targetGames,
-        teamRecord: { wins, losses, draws, total: targetGames.length },
+        teamRecord: { wins, losses, draws, total: wins + losses + draws },
         bStatsArray,
         pStatsArray
     };
@@ -2939,8 +3096,8 @@ function renderStatsPage() {
     const savedBattingScrollLeft = prevBattingContainer ? prevBattingContainer.scrollLeft : 0;
     const savedPitchingScrollLeft = prevPitchingContainer ? prevPitchingContainer.scrollLeft : 0;
 
-    const { years, targetGames, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
-    const reg = calculateRegulationValues(targetGames.length);
+    const { years, teamRecord, bStatsArray, pStatsArray } = calculateStatsData(currentStatsYear);
+    const reg = calculateRegulationValues(teamRecord.total);
 
     let yearOptionsHtml = `<option value="all" ${currentStatsYear === 'all' ? 'selected' : ''}>通算</option>`;
     years.forEach(y => { yearOptionsHtml += `<option value="${y}" ${currentStatsYear === String(y) ? 'selected' : ''}>${y}年</option>`; });
@@ -2965,19 +3122,25 @@ function renderStatsPage() {
         </button>
     `;
 
-    // 規定値確認ボタン（タップでモーダル表示）＋フィルターボタン行
+    // 管理者専用：過去成績インポートボタン
+    const legacyManageBtnHtml = `
+        <button class="btn-legacy-manage admin-only" onclick="showLegacyImportModal()">📥 過去成績インポート / 管理 (CSV)</button>
+    `;
+
+    // 規定値確認ボタン（タップでモーダル表示）＋フィルターボタン行＋過去成績管理ボタン
     let controlsHtml = "";
     if (reg.hasRegulation) {
         controlsHtml = `
             <div class="stats-controls-wrap">
                 <button class="btn-reg-info-trigger" onclick="showRegulationInfoModal()">
-                    <span>📏 規定値を確認（対象${targetGames.length}試合）</span>
+                    <span>📏 規定値を確認（対象${teamRecord.total}試合）</span>
                     <span class="btn-reg-info-sub">タップで詳細 ▸</span>
                 </button>
                 <div class="stats-toggle-row">
                     ${unqualifiedToggleBtnHtml}
                     ${assistantToggleBtnHtml}
                 </div>
+                ${legacyManageBtnHtml}
             </div>
         `;
     } else {
@@ -2987,6 +3150,7 @@ function renderStatsPage() {
                     ${assistantToggleBtnHtml}
                     <button class="btn-reg-setting admin-only" onclick="showRegulationModal()">⚙️ 規定値設定</button>
                 </div>
+                ${legacyManageBtnHtml}
             </div>
         `;
     }
@@ -3093,11 +3257,15 @@ function renderStatsPage() {
         { key: "pa", label: "打席" },
         { key: "ab", label: "打数" },
         { key: "hits", label: "安打" },
+        { key: "doubles", label: "二塁打" },
+        { key: "triples", label: "三塁打" },
         { key: "hr", label: "本塁打" },
         { key: "rbi", label: "打点" },
         { key: "runs", label: "得点" },
         { key: "sb", label: "盗塁" },
         { key: "bb", label: "四死球" },
+        { key: "sh", label: "犠打" },
+        { key: "sf", label: "犠飛" },
         { key: "so", label: "三振" },
         { key: "obp", label: "出塁率" },
         { key: "ops", label: "OPS" }
@@ -3138,7 +3306,7 @@ function renderStatsPage() {
                     <tbody>
                     ${displayBatting.map(s => {
                         const safeName = escapeHTML(s.name);
-                        return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.so}</td><td>${s.obp}</td><td>${s.ops}</td></tr>`;
+                        return `<tr><td>${s.number}</td><td class="td-left-bold">${safeName}</td><td class="td-highlight-green">${s.avg}</td><td>${s.games}</td><td>${s.pa}</td><td>${s.ab}</td><td>${s.hits}</td><td>${s.doubles}</td><td>${s.triples}</td><td>${s.hr}</td><td>${s.rbi}</td><td>${s.runs}</td><td>${s.sb}</td><td>${s.bb}</td><td>${s.sh}</td><td>${s.sf}</td><td>${s.so}</td><td>${s.obp}</td><td>${s.ops}</td></tr>`;
                     }).join('')}
                     </tbody>
                 </table>
@@ -3401,11 +3569,12 @@ function showPdfReportModal() {
     if (currentTeamMode !== 'cloud') return;
     clearGeneratedReportState();
 
-    const { years, targetGames: allFinishedGames } = calculateStatsData("all");
-    if (allFinishedGames.length === 0) {
-        return alert("出力対象の終了済み試合がありません。\n試合スコアボードで「この試合を終了とする」にチェックを入れて保存してください。");
+    const allData = calculateStatsData("all");
+    if (allData.teamRecord.total === 0 && allData.bStatsArray.length === 0 && allData.pStatsArray.length === 0) {
+        return alert("出力対象の成績データがありません。\n試合を「終了」にして保存するか、過去成績CSVを取り込んでください。");
     }
 
+    const years = allData.years;
     const initialYear = (currentStatsYear === 'all' || years.includes(String(currentStatsYear))) ? currentStatsYear : 'all';
     const yearOptionsHtml = `<option value="all" ${initialYear === 'all' ? 'selected' : ''}>通算</option>` +
         years.map(y => `<option value="${y}" ${String(initialYear) === String(y) ? 'selected' : ''}>${y}年</option>`).join('');
@@ -3421,7 +3590,7 @@ function showPdfReportModal() {
             <div id="pdf-modal-game-count" class="pdf-modal-info"></div>
 
             <div id="pdf-reg-summary" class="pdf-reg-summary"></div>
-            <p class="help-text-small">※タイトル表彰欄のみチーム設定の規定値が自動適用されます（下の成績一覧は全員表示／助っ人除外）。規定設定の変更は「成績」タブの「規定値設定」から管理者のみ行えます。</p>
+            <p class="help-text-small">※タイトル表彰欄のみチーム設定の規定値が自動適用されます（下の成績一覧は規定到達／未到達に分けて全員表示・助っ人除外）。規定設定の変更は「成績」タブの「規定値設定」から管理者のみ行えます。</p>
 
             ${getReportFormatSelectorHtml('png')}
 
@@ -3440,9 +3609,9 @@ function updatePdfReportModalInfo() {
     if (!selectEl) return;
 
     const selectedYear = selectEl.value;
-    const { targetGames } = calculateStatsData(selectedYear);
+    const { teamRecord } = calculateStatsData(selectedYear);
     const yearLabel = selectedYear === 'all' ? '通算' : `${selectedYear}年`;
-    const gameCount = targetGames.length;
+    const gameCount = teamRecord.total;
     const reg = calculateRegulationValues(gameCount);
 
     const countEl = document.getElementById('pdf-modal-game-count');
@@ -3484,12 +3653,12 @@ async function executePdfReport() {
 
     const targetYear = document.getElementById('pdf-target-year')?.value || currentStatsYear;
     const format = getSelectedReportFormat('png');
-    const { targetGames, teamRecord, bStatsArray, pStatsArray } = calculateStatsData(targetYear);
-    if (targetGames.length === 0) {
-        return alert("選択した出力対象に終了済みの試合がありません。");
+    const { teamRecord, bStatsArray, pStatsArray } = calculateStatsData(targetYear);
+    if (teamRecord.total === 0 && bStatsArray.length === 0 && pStatsArray.length === 0) {
+        return alert("選択した出力対象に成績データがありません。");
     }
 
-    const reg = calculateRegulationValues(targetGames.length);
+    const reg = calculateRegulationValues(teamRecord.total);
     const minPa = reg.minPa;
     const minOuts = reg.minOuts;
 
@@ -3604,7 +3773,7 @@ async function executePdfReport() {
             `;
         }).join('');
 
-        // 打撃成績1行分のHTML生成
+        // 打撃成績1行分のHTML生成（19列）
         const buildBattingRowHtml = s => `
             <tr>
                 <td>${s.number}</td>
@@ -3614,32 +3783,36 @@ async function executePdfReport() {
                 <td>${s.pa}</td>
                 <td>${s.ab}</td>
                 <td>${s.hits}</td>
+                <td>${s.doubles}</td>
+                <td>${s.triples}</td>
                 <td>${s.hr}</td>
                 <td>${s.rbi}</td>
                 <td>${s.runs}</td>
                 <td>${s.sb}</td>
                 <td>${s.bb}</td>
+                <td>${s.sh}</td>
+                <td>${s.sf}</td>
                 <td>${s.so}</td>
                 <td>${s.obp}</td>
                 <td>${s.ops}</td>
             </tr>
         `;
 
-        // 🌟 打撃成績テーブル：規定ありなら「到達者枠」「未到達者枠」に分割
+        // 打撃成績テーブル：規定ありなら「到達者枠」「未到達者枠」に分割
         let battingTbodyHtml = "";
         if (reportBatting.length === 0) {
-            battingTbodyHtml = `<tbody><tr><td colspan="15" class="print-group-empty">打撃記録がありません。</td></tr></tbody>`;
+            battingTbodyHtml = `<tbody><tr><td colspan="19" class="print-group-empty">打撃記録がありません。</td></tr></tbody>`;
         } else if (reg.paActive && minPa > 0) {
             const qualifiedBatting = reportBatting.filter(s => s.pa >= minPa);
             const unqualifiedBatting = reportBatting.filter(s => s.pa < minPa);
 
             const qualifiedRows = qualifiedBatting.length > 0
                 ? qualifiedBatting.map(buildBattingRowHtml).join('')
-                : `<tr><td colspan="15" class="print-group-empty">該当者なし</td></tr>`;
+                : `<tr><td colspan="19" class="print-group-empty">該当者なし</td></tr>`;
 
             battingTbodyHtml += `
                 <tbody>
-                    <tr class="print-group-header"><td colspan="15">■ 規定打席到達（${minPa}打席以上）</td></tr>
+                    <tr class="print-group-header"><td colspan="19">■ 規定打席到達（${minPa}打席以上）</td></tr>
                     ${qualifiedRows}
                 </tbody>
             `;
@@ -3647,7 +3820,7 @@ async function executePdfReport() {
             if (unqualifiedBatting.length > 0) {
                 battingTbodyHtml += `
                     <tbody>
-                        <tr class="print-group-header unqualified"><td colspan="15">■ 規定打席未到達</td></tr>
+                        <tr class="print-group-header unqualified"><td colspan="19">■ 規定打席未到達</td></tr>
                         ${unqualifiedBatting.map(buildBattingRowHtml).join('')}
                     </tbody>
                 `;
@@ -3671,7 +3844,7 @@ async function executePdfReport() {
             </tr>
         `;
 
-        // 🌟 投手成績テーブル：規定ありなら「到達者枠」「未到達者枠」に分割
+        // 投手成績テーブル：規定ありなら「到達者枠」「未到達者枠」に分割
         let pitchingTableHtml = `<p class="print-empty-text">投手記録がありません。</p>`;
         if (reportPitching.length > 0) {
             let pitchingTbodyHtml = "";
@@ -3732,10 +3905,10 @@ async function executePdfReport() {
 
             <div class="print-table-block">
                 <div class="print-section-title">⚾ 打撃成績一覧</div>
-                <table class="print-table">
+                <table class="print-table print-batting-summary-table">
                     <thead>
                         <tr>
-                            <th>背番</th><th>氏名</th><th>打率</th><th>試合</th><th>打席</th><th>打数</th><th>安打</th><th>本塁打</th><th>打点</th><th>得点</th><th>盗塁</th><th>四死球</th><th>三振</th><th>出塁率</th><th>OPS</th>
+                            <th>背番</th><th>氏名</th><th>打率</th><th>試合</th><th>打席</th><th>打数</th><th>安打</th><th>二塁打</th><th>三塁打</th><th>本塁打</th><th>打点</th><th>得点</th><th>盗塁</th><th>四死球</th><th>犠打</th><th>犠飛</th><th>三振</th><th>出塁率</th><th>OPS</th>
                         </tr>
                     </thead>
                     ${battingTbodyHtml}
@@ -3761,7 +3934,6 @@ async function executePdfReport() {
         }
     }
 }
-
 
 /**
  * 🌟 各試合の結果レポート出力（ハイブリッド型・ハイライト欄・PDF / PNG）
@@ -4147,7 +4319,7 @@ function jumpToScoreBoard(gameId) {
             saveAndRefreshGames();
         }
     }
-    
+
     showScoreInputModal(gameId);
 }
 
@@ -4196,7 +4368,7 @@ function createTestTeam(isSilent = false) {
     const localUid = getCurrentUid();
     const testTeamData = {
         team_name: `テスト`,
-        manager_name: "監督ダミー", 
+        manager_name: "監督ダミー",
         captain_name: "主将ダミー",
         reg_pa_mode: "none",
         reg_pa_mult: 0,
@@ -4204,15 +4376,16 @@ function createTestTeam(isSilent = false) {
         reg_ip_mode: "none",
         reg_ip_mult: 0,
         reg_ip_fixed: 0,
-        owner: localUid, 
-        members: [localUid], 
-        admins: [localUid],  
-        players: formattedPlayers, 
-        games: []
+        owner: localUid,
+        members: [localUid],
+        admins: [localUid],
+        players: formattedPlayers,
+        games: [],
+        legacyStats: createEmptyLegacyStats()
     };
 
     localStorage.setItem(TEST_TEAM_KEY, JSON.stringify(testTeamData));
-    
+
     if (!isSilent) {
         alert("お試しチームを作成しました！\nまずは選手一覧を開いてみてください。");
     }
@@ -4259,17 +4432,17 @@ function selectLocalTestTeam() {
     if (inviteCard) inviteCard.classList.add('hidden');
     updateTrialBanner();
 
-    if(currentTeamAdmins.includes(localUid)){
+    if (currentTeamAdmins.includes(localUid)) {
         appScreen.classList.remove('viewer-mode');
         modalOverlay.classList.remove('viewer-mode');
-        if(manageBtn) {
-            if(data.owner === localUid) manageBtn.classList.remove('hidden');
+        if (manageBtn) {
+            if (data.owner === localUid) manageBtn.classList.remove('hidden');
             else manageBtn.classList.add('hidden');
         }
     } else {
         appScreen.classList.add('viewer-mode');
         modalOverlay.classList.add('viewer-mode');
-        if(manageBtn) manageBtn.classList.add('hidden');
+        if (manageBtn) manageBtn.classList.add('hidden');
     }
 
     players = data.players || [];
@@ -4290,11 +4463,12 @@ function selectLocalTestTeam() {
         captainEl.defaultValue = captainEl.value;
     }
     syncRegulationState(data);
+    legacyStats = normalizeLegacyStats(data.legacyStats);
 
     if (currentGameForScore) {
         const updatedGame = games.find(g => g.id === currentGameForScore.id);
         if (updatedGame) {
-            currentGameForScore = updatedGame; 
+            currentGameForScore = updatedGame;
         }
     }
 
@@ -4306,7 +4480,7 @@ function selectLocalTestTeam() {
 }
 
 function deleteLocalTestTeam() {
-    if(!confirm("お試し用のテストチームを削除しますか？\n（選手情報・成績データなど、すべて完全に消去されます）")) return;
+    if (!confirm("お試し用のテストチームを削除しますか？\n（選手情報・成績データなど、すべて完全に消去されます）")) return;
     localStorage.removeItem(TEST_TEAM_KEY);
     loadUserTeams();
 }
@@ -4315,7 +4489,7 @@ function changeLocalRole(role) {
     const localDataStr = localStorage.getItem(TEST_TEAM_KEY);
     if (!localDataStr) return;
     const data = JSON.parse(localDataStr);
-    
+
     const localUid = getCurrentUid();
 
     if (role === 'GM') {
@@ -4334,4 +4508,481 @@ function changeLocalRole(role) {
 
     localStorage.setItem(TEST_TEAM_KEY, JSON.stringify(data));
     selectLocalTestTeam();
+}
+
+/**
+ * 🌟 過去成績（CSV）インポート・管理機能
+ */
+function normalizePlayerNameKey(name) {
+    return String(name || "").replace(/[\s\u3000]+/g, "").trim();
+}
+
+function formatPlayerNameFromCsv(name) {
+    return String(name || "").trim().replace(/\u3000+/g, " ").replace(/\s+/g, " ");
+}
+
+function toHalfWidthNumberString(val) {
+    return String(val ?? "")
+        .trim()
+        .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+        .replace(/,/g, "");
+}
+
+function parseNonNegativeInt(val) {
+    const cleaned = toHalfWidthNumberString(val);
+    if (cleaned === "") return 0;
+    const n = parseInt(cleaned, 10);
+    return isNaN(n) || n < 0 ? 0 : n;
+}
+
+// UTF-8（BOM付き含む）または Shift-JIS（Excel保存）を自動判定して読み込む
+async function readCsvFileText(file) {
+    const buffer = await file.arrayBuffer();
+    let text = "";
+    try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch (e) {
+        text = new TextDecoder("shift-jis").decode(buffer);
+    }
+    return text.replace(/^\uFEFF/, "");
+}
+
+// 引用符・改行に対応したCSVパーサー
+function parseCsvRows(text) {
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+
+        if (inQuotes) {
+            if (ch === '"' && next === '"') {
+                field += '"';
+                i++;
+            } else if (ch === '"') {
+                inQuotes = false;
+            } else {
+                field += ch;
+            }
+        } else {
+            if (ch === '"') {
+                inQuotes = true;
+            } else if (ch === ',') {
+                row.push(field.trim());
+                field = "";
+            } else if (ch === '\r' && next === '\n') {
+                row.push(field.trim());
+                rows.push(row);
+                row = [];
+                field = "";
+                i++;
+            } else if (ch === '\n' || ch === '\r') {
+                row.push(field.trim());
+                rows.push(row);
+                row = [];
+                field = "";
+            } else {
+                field += ch;
+            }
+        }
+    }
+    if (field.length > 0 || row.length > 0) {
+        row.push(field.trim());
+        rows.push(row);
+    }
+    return rows.filter(r => r.some(cell => cell !== ""));
+}
+
+// 名簿照合（未登録なら「活動休止中」として自動登録）
+function findOrCreateLegacyPlayer(rawName, createdNames) {
+    const formattedName = formatPlayerNameFromCsv(rawName);
+    const key = normalizePlayerNameKey(formattedName);
+    if (!key) return null;
+
+    let existing = players.find(p => normalizePlayerNameKey(p.name) === key);
+    if (existing) return existing;
+
+    const uniqueId = Date.now().toString() + Math.random().toString(36).substring(2, 9);
+    const newPlayer = {
+        id: uniqueId,
+        number: "無",
+        pastNumbers: [],
+        name: formattedName,
+        furigana: "",
+        side: "右投右打",
+        mainPos: "DH",
+        subPos: [],
+        status: "活動休止中",
+        stats: { avg: ".000", hits: 0, ab: 0 }
+    };
+    players.push(newPlayer);
+    createdNames.push(formattedName);
+    return newPlayer;
+}
+
+async function saveLegacyStatsAndPlayers() {
+    renderPlayerList();
+    updateTeamRecord();
+    renderStatsPage();
+
+    const updatePayload = {
+        players: players,
+        legacyStats: legacyStats
+    };
+
+    if (currentTeamMode === 'tutorial') {
+        updateLocalTeamFields(TEST_TEAM_KEY, updatePayload);
+        return;
+    }
+    if (currentTeamMode === 'trial') {
+        updateLocalTeamFields(TRIAL_TEAM_KEY, updatePayload);
+        return;
+    }
+    if (currentTeamId && currentTeamMode === 'cloud') {
+        await db.collection("teams").doc(currentTeamId).update(updatePayload);
+    }
+}
+
+function getLegacyYearsList() {
+    const yearSet = new Set();
+    Object.keys(legacyStats.teamRecords || {}).forEach(y => yearSet.add(String(y)));
+    (legacyStats.batting || []).forEach(item => { if (item.year) yearSet.add(String(item.year)); });
+    (legacyStats.pitching || []).forEach(item => { if (item.year) yearSet.add(String(item.year)); });
+    return [...yearSet].sort((a, b) => b - a);
+}
+
+function showLegacyImportModal() {
+    if (!checkAdmin()) return;
+
+    const legacyYears = getLegacyYearsList();
+    const recordCount = Object.keys(legacyStats.teamRecords || {}).length;
+    const batCount = (legacyStats.batting || []).length;
+    const pitchCount = (legacyStats.pitching || []).length;
+
+    const yearsText = legacyYears.length > 0 ? legacyYears.map(y => `${y}年`).join(" / ") : "まだ登録されていません";
+
+    const deleteSectionHtml = legacyYears.length > 0 ? `
+        <div class="legacy-delete-box">
+            <p class="legacy-delete-title">🗑️ 取り込み済み過去データの削除</p>
+            <div class="flex-gap-8">
+                <select id="legacy-delete-year" class="flex-1">
+                    ${legacyYears.map(y => `<option value="${y}">${y}年の過去データ</option>`).join('')}
+                </select>
+                <button type="button" class="btn-small-action bg-danger" onclick="deleteLegacyStatsByYear()">この年を削除</button>
+            </div>
+            <button type="button" class="btn-small-action bg-gray w-100 mt-5" onclick="deleteAllLegacyStats()">すべての過去データを削除</button>
+            <p class="help-text-small">※削除しても、自動追加された選手名簿（活動休止中）は残ります。</p>
+        </div>
+    ` : "";
+
+    document.getElementById('modal-title').innerText = "過去成績インポート / 管理";
+    document.getElementById('modal-body').innerHTML = `
+        <div class="edit-form">
+            <div class="legacy-status-box">
+                <strong>現在の取り込み状況</strong><br>
+                ・登録年度：${escapeHTML(yearsText)}<br>
+                ・年間チーム戦績：${recordCount}年分 ／ 打撃：${batCount}件 ／ 投手：${pitchCount}件
+            </div>
+
+            <div class="legacy-section-box">
+                <p class="legacy-section-title">① 入力用テンプレートCSVをダウンロード</p>
+                <p class="help-text-small">GoogleスプレッドシートやExcelで開き、過去データを入力してCSV形式で書き出してください。</p>
+                <div class="legacy-template-btns">
+                    <button type="button" class="btn-template-dl" onclick="downloadLegacyTemplateCsv('team')">📄 年間チーム戦績テンプレート (CSV)</button>
+                    <button type="button" class="btn-template-dl" onclick="downloadLegacyTemplateCsv('batting')">🏏 打撃成績テンプレート (CSV)</button>
+                    <button type="button" class="btn-template-dl" onclick="downloadLegacyTemplateCsv('pitching')">⚾ 投手成績テンプレート (CSV)</button>
+                </div>
+            </div>
+
+            <div class="legacy-section-box">
+                <p class="legacy-section-title">② CSVファイルを読み込む</p>
+                <label for="legacy-import-type">取り込むデータの種類:</label>
+                <select id="legacy-import-type">
+                    <option value="team">年間チーム戦績（年度, 勝, 敗, 分）</option>
+                    <option value="batting">打撃成績（年度, 氏名, 試合〜三振）</option>
+                    <option value="pitching">投手成績（年度, 氏名, 登板〜自責点）</option>
+                </select>
+
+                <label for="legacy-csv-file">CSVファイルを選択:</label>
+                <input type="file" id="legacy-csv-file" class="legacy-file-input" accept=".csv,text/csv">
+                <p class="help-text-small">
+                    ※同じ年度を再読み込みすると、その年度の過去データのみ上書きされます。<br>
+                    ※名簿にない選手名は自動で「活動休止中」として登録されます。
+                </p>
+                <button type="button" class="btn-save bg-blue" onclick="importLegacyCsv()">📥 CSVを取り込む</button>
+            </div>
+
+            ${deleteSectionHtml}
+
+            <div class="modal-btns mt-10">
+                <button class="btn-edit-mode bg-gray" onclick="closeModal()">閉じる</button>
+            </div>
+        </div>
+    `;
+    document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+function downloadLegacyTemplateCsv(type) {
+    let fileName = "";
+    let csvBody = "";
+
+    if (type === 'team') {
+        fileName = "過去成績テンプレート_年間チーム戦績.csv";
+        csvBody = [
+            "年度,勝,敗,分",
+            "2024,7,4,1",
+            "2025,8,3,0"
+        ].join("\r\n");
+    } else if (type === 'batting') {
+        fileName = "過去成績テンプレート_打撃成績.csv";
+        csvBody = [
+            "年度,氏名,試合,打席,打数,安打,二塁打,三塁打,本塁打,打点,得点,盗塁,四死球,犠打,犠飛,三振",
+            "2025,山田 太郎,10,32,27,10,2,1,1,6,7,3,3,1,1,5"
+        ].join("\r\n");
+    } else if (type === 'pitching') {
+        fileName = "過去成績テンプレート_投手成績.csv";
+        csvBody = [
+            "年度,氏名,登板,投球回,端数アウト,被安打,奪三振,四死球,自責点",
+            "2025,山田 太郎,6,15,1,12,14,5,4"
+        ].join("\r\n");
+    } else {
+        return;
+    }
+
+    // Excel / スプレッドシートで文字化けしないBOM付きUTF-8で出力
+    const blob = new Blob(["\uFEFF" + csvBody], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function importLegacyCsv() {
+    if (!checkAdmin()) return;
+
+    const type = document.getElementById('legacy-import-type')?.value;
+    const fileInput = document.getElementById('legacy-csv-file');
+    const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+    if (!file) return alert("取り込むCSVファイルを選択してください。");
+
+    try {
+        const text = await readCsvFileText(file);
+        const rows = parseCsvRows(text);
+        if (rows.length === 0) return alert("CSVファイルが空です。");
+
+        // 1行目の先頭セルが4桁数字でなければヘッダー行とみなしてスキップ
+        const firstCol = toHalfWidthNumberString(rows[0][0]);
+        const dataRows = /^\d{4}$/.test(firstCol) ? rows : rows.slice(1);
+        if (dataRows.length === 0) return alert("取り込むデータ行がありません。");
+
+        const targetYears = new Set();
+        const createdNames = [];
+
+        if (type === 'team') {
+            const parsedRecords = {};
+            for (let i = 0; i < dataRows.length; i++) {
+                const r = dataRows[i];
+                const year = toHalfWidthNumberString(r[0]);
+                if (!/^\d{4}$/.test(year)) {
+                    return alert(`${i + 1}行目の年度「${r[0] || ''}」が正しくありません（半角4桁で入力してください）。`);
+                }
+                parsedRecords[year] = {
+                    wins: parseNonNegativeInt(r[1]),
+                    losses: parseNonNegativeInt(r[2]),
+                    draws: parseNonNegativeInt(r[3])
+                };
+                targetYears.add(year);
+            }
+
+            if (!confirm(`年間チーム戦績 ${targetYears.size}年分（${[...targetYears].sort().join(', ')}年）を取り込みます。\n同じ年度の既存過去戦績は上書きされます。よろしいですか？`)) {
+                return;
+            }
+
+            Object.entries(parsedRecords).forEach(([y, rec]) => {
+                legacyStats.teamRecords[y] = rec;
+            });
+
+            await saveLegacyStatsAndPlayers();
+            alert(`年間チーム戦績（${targetYears.size}年分）を取り込みました！`);
+            showLegacyImportModal();
+            return;
+        }
+
+        if (type === 'batting') {
+            const parsedItems = [];
+            for (let i = 0; i < dataRows.length; i++) {
+                const r = dataRows[i];
+                const year = toHalfWidthNumberString(r[0]);
+                const rawName = r[1] || "";
+                if (!/^\d{4}$/.test(year)) {
+                    return alert(`${i + 1}行目の年度「${r[0] || ''}」が正しくありません（半角4桁で入力してください）。`);
+                }
+                if (!normalizePlayerNameKey(rawName)) {
+                    return alert(`${i + 1}行目の氏名が空欄です。`);
+                }
+                targetYears.add(year);
+                parsedItems.push({
+                    year: year,
+                    rawName: rawName,
+                    games: parseNonNegativeInt(r[2]),
+                    pa: parseNonNegativeInt(r[3]),
+                    ab: parseNonNegativeInt(r[4]),
+                    hits: parseNonNegativeInt(r[5]),
+                    doubles: parseNonNegativeInt(r[6]),
+                    triples: parseNonNegativeInt(r[7]),
+                    hr: parseNonNegativeInt(r[8]),
+                    rbi: parseNonNegativeInt(r[9]),
+                    runs: parseNonNegativeInt(r[10]),
+                    sb: parseNonNegativeInt(r[11]),
+                    bb: parseNonNegativeInt(r[12]),
+                    sh: parseNonNegativeInt(r[13]),
+                    sf: parseNonNegativeInt(r[14]),
+                    so: parseNonNegativeInt(r[15])
+                });
+            }
+
+            if (!confirm(`打撃成績 ${parsedItems.length}件（対象年：${[...targetYears].sort().join(', ')}年）を取り込みます。\n同じ年度の既存過去打撃データは上書きされます。よろしいですか？`)) {
+                return;
+            }
+
+            const newEntries = [];
+            parsedItems.forEach(item => {
+                const player = findOrCreateLegacyPlayer(item.rawName, createdNames);
+                if (!player) return;
+                newEntries.push({
+                    year: item.year,
+                    playerId: String(player.id),
+                    games: item.games,
+                    pa: item.pa,
+                    ab: item.ab,
+                    hits: item.hits,
+                    doubles: item.doubles,
+                    triples: item.triples,
+                    hr: item.hr,
+                    rbi: item.rbi,
+                    runs: item.runs,
+                    sb: item.sb,
+                    bb: item.bb,
+                    sh: item.sh,
+                    sf: item.sf,
+                    so: item.so
+                });
+            });
+
+            // 対象年度の既存過去打撃データを差し替え
+            legacyStats.batting = (legacyStats.batting || []).filter(b => !targetYears.has(String(b.year)));
+            legacyStats.batting.push(...newEntries);
+
+            await saveLegacyStatsAndPlayers();
+            const addedMsg = createdNames.length > 0
+                ? `\n\n【「活動休止中」として自動登録した選手（${createdNames.length}名）】\n${createdNames.join(' / ')}`
+                : "";
+            alert(`打撃成績 ${newEntries.length}件を取り込みました！${addedMsg}`);
+            showLegacyImportModal();
+            return;
+        }
+
+        if (type === 'pitching') {
+            const parsedItems = [];
+            for (let i = 0; i < dataRows.length; i++) {
+                const r = dataRows[i];
+                const year = toHalfWidthNumberString(r[0]);
+                const rawName = r[1] || "";
+                if (!/^\d{4}$/.test(year)) {
+                    return alert(`${i + 1}行目の年度「${r[0] || ''}」が正しくありません（半角4桁で入力してください）。`);
+                }
+                if (!normalizePlayerNameKey(rawName)) {
+                    return alert(`${i + 1}行目の氏名が空欄です。`);
+                }
+                targetYears.add(year);
+                const innings = parseNonNegativeInt(r[3]);
+                const remOuts = parseNonNegativeInt(r[4]);
+                parsedItems.push({
+                    year: year,
+                    rawName: rawName,
+                    games: parseNonNegativeInt(r[2]),
+                    outs: innings * 3 + remOuts,
+                    hits: parseNonNegativeInt(r[5]),
+                    so: parseNonNegativeInt(r[6]),
+                    bb: parseNonNegativeInt(r[7]),
+                    er: parseNonNegativeInt(r[8])
+                });
+            }
+
+            if (!confirm(`投手成績 ${parsedItems.length}件（対象年：${[...targetYears].sort().join(', ')}年）を取り込みます。\n同じ年度の既存過去投手データは上書きされます。よろしいですか？`)) {
+                return;
+            }
+
+            const newEntries = [];
+            parsedItems.forEach(item => {
+                const player = findOrCreateLegacyPlayer(item.rawName, createdNames);
+                if (!player) return;
+                newEntries.push({
+                    year: item.year,
+                    playerId: String(player.id),
+                    games: item.games,
+                    outs: item.outs,
+                    hits: item.hits,
+                    so: item.so,
+                    bb: item.bb,
+                    er: item.er
+                });
+            });
+
+            // 対象年度の既存過去投手データを差し替え
+            legacyStats.pitching = (legacyStats.pitching || []).filter(p => !targetYears.has(String(p.year)));
+            legacyStats.pitching.push(...newEntries);
+
+            await saveLegacyStatsAndPlayers();
+            const addedMsg = createdNames.length > 0
+                ? `\n\n【「活動休止中」として自動登録した選手（${createdNames.length}名）】\n${createdNames.join(' / ')}`
+                : "";
+            alert(`投手成績 ${newEntries.length}件を取り込みました！${addedMsg}`);
+            showLegacyImportModal();
+        }
+    } catch (e) {
+        console.error("過去成績CSV取り込みエラー:", e);
+        alert("CSVの取り込み中にエラーが発生しました: " + e.message);
+    }
+}
+
+async function deleteLegacyStatsByYear() {
+    if (!checkAdmin()) return;
+    const year = document.getElementById('legacy-delete-year')?.value;
+    if (!year) return;
+    if (!confirm(`${year}年の過去データ（年間チーム戦績・打撃・投手）をすべて削除しますか？\n（※アプリで登録した通常の試合データや選手名簿は消えません）`)) return;
+
+    try {
+        if (legacyStats.teamRecords) delete legacyStats.teamRecords[year];
+        legacyStats.batting = (legacyStats.batting || []).filter(b => String(b.year) !== String(year));
+        legacyStats.pitching = (legacyStats.pitching || []).filter(p => String(p.year) !== String(year));
+        await saveLegacyStatsAndPlayers();
+        alert(`${year}年の過去データを削除しました。`);
+        showLegacyImportModal();
+    } catch (e) {
+        console.error("過去データ削除エラー:", e);
+        alert("削除に失敗しました: " + e.message);
+    }
+}
+
+async function deleteAllLegacyStats() {
+    if (!checkAdmin()) return;
+    if (!confirm("取り込み済みの過去データをすべて削除しますか？\n（※アプリで登録した通常の試合データや選手名簿は消えません）")) return;
+
+    try {
+        legacyStats = createEmptyLegacyStats();
+        await saveLegacyStatsAndPlayers();
+        alert("すべての過去データを削除しました。");
+        showLegacyImportModal();
+    } catch (e) {
+        console.error("過去データ全削除エラー:", e);
+        alert("削除に失敗しました: " + e.message);
+    }
 }
