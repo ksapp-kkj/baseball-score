@@ -2218,3 +2218,105 @@ input[type="radio"] {
     background: var(--grass-green);
     color: #ffffff;
 }
+
+/* 🌟 総括レポート：打撃成績19列用の文字・余白調整 */
+#print-report-area .print-table.print-batting-summary-table {
+    font-size: 11.5px;
+}
+
+#print-report-area .print-table.print-batting-summary-table th,
+#print-report-area .print-table.print-batting-summary-table td {
+    padding: 5px 4px;
+}
+
+/* 🌟 過去成績CSVインポート・管理モーダル用スタイル */
+.btn-legacy-manage {
+    width: 100%;
+    background: #ffffff;
+    color: #5d4037;
+    border: 1.5px solid #8d6e63;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 0.82rem;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-legacy-manage:active {
+    background: #8d6e63;
+    color: #ffffff;
+}
+
+.legacy-status-box {
+    background: var(--light-grass);
+    border: 1px solid #c8e6c9;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.84rem;
+    color: #333333;
+    line-height: 1.6;
+}
+
+.legacy-section-box {
+    background: #fafafa;
+    border: 1px solid #e0e0e0;
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.legacy-section-title {
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: var(--grass-green);
+    margin: 0;
+}
+
+.legacy-template-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.btn-template-dl {
+    background: #ffffff;
+    color: var(--score-blue);
+    border: 1.5px solid var(--score-blue);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    font-weight: bold;
+    cursor: pointer;
+    text-align: center;
+}
+
+.btn-template-dl:active {
+    background: var(--score-blue);
+    color: #ffffff;
+}
+
+.legacy-file-input {
+    background: #ffffff;
+    padding: 8px;
+    font-size: 0.88rem;
+}
+
+.legacy-delete-box {
+    background: #fff8f8;
+    border: 1px solid #ffcdd2;
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.legacy-delete-title {
+    font-size: 0.88rem;
+    font-weight: bold;
+    color: var(--danger-color);
+    margin: 0;
+}
