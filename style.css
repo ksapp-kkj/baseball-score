@@ -2091,3 +2091,130 @@ input[type="radio"] {
     margin: 0;
     word-break: break-word;
 }
+
+/* 🌟 総括レポート：規定到達／未到達の区切り枠スタイル */
+#print-report-area .print-table tbody tr.print-group-header td {
+    text-align: left;
+    font-weight: bold;
+    font-size: 12px;
+    padding: 5px 8px;
+    background: #dcedc8;
+    color: #1b5e20;
+    border-top: 2px solid #2e7d32;
+}
+
+#print-report-area .print-table.pitcher-table tbody tr.print-group-header td {
+    background: #bbdefb;
+    color: #0d47a1;
+    border-top: 2px solid #1976d2;
+}
+
+#print-report-area .print-table tbody tr.print-group-header.unqualified td {
+    background: #eeeeee;
+    color: #555555;
+    border-top: 2px solid #9e9e9e;
+}
+
+#print-report-area .print-table tbody tr td.print-group-empty {
+    text-align: center;
+    color: #888888;
+    background: #ffffff;
+    padding: 8px;
+}
+
+/* 🌟 成績画面：規定値確認ボタン・フィルター統一・見出し横インフォボタン */
+.stats-controls-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 15px;
+}
+
+.btn-reg-info-trigger {
+    width: 100%;
+    background: var(--light-grass);
+    color: var(--grass-green);
+    border: 1.5px solid #a5d6a7;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 0.85rem;
+    font-weight: bold;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+}
+
+.btn-reg-info-trigger:active {
+    background: #dcedc8;
+}
+
+.btn-reg-info-sub {
+    font-size: 0.75rem;
+    font-weight: normal;
+    color: #555555;
+    white-space: nowrap;
+}
+
+.stats-toggle-row {
+    display: flex;
+    gap: 8px;
+}
+
+.stats-toggle-row > button {
+    flex: 1;
+    padding: 8px 6px;
+    font-size: 0.78rem;
+}
+
+.btn-unqualified-toggle {
+    background: #ffffff;
+    color: #555555;
+    border: 1.5px solid #bdbdbd;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.btn-unqualified-toggle.active {
+    background: var(--score-blue);
+    color: #ffffff;
+    border-color: #1565c0;
+}
+
+.stats-section-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.stats-section-header .stats-h3 {
+    margin: 0;
+}
+
+.btn-stats-info {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid var(--grass-green);
+    background: #ffffff;
+    color: var(--grass-green);
+    font-size: 0.82rem;
+    font-weight: bold;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.btn-stats-info:active {
+    background: var(--grass-green);
+    color: #ffffff;
+}
