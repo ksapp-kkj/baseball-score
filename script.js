@@ -2524,9 +2524,71 @@ function changeStatsYear(year) {
     renderStatsPage();
 }
 
-function toggleIncludeUnqualified(checked) {
-    includeUnqualifiedStats = !!checked;
+function toggleIncludeUnqualified() {
+    includeUnqualifiedStats = !includeUnqualifiedStats;
     renderStatsPage();
+}
+
+// 🌟 規定値の詳細確認モーダル（全員閲覧可・管理者は設定画面へ遷移可能）
+function showRegulationInfoModal() {
+    const { targetGames } = calculateStatsData(currentStatsYear);
+    const yearLabel = currentStatsYear === 'all' ? '通算' : `${currentStatsYear}年`;
+    const reg = calculateRegulationValues(targetGames.length);
+
+    document.getElementById('modal-title').innerText = "適用中の規定値";
+    document.getElementById('modal-body').innerHTML = `
+        <div class="edit-form">
+            <div class="pdf-modal-info">
+                対象：${yearLabel}（終了済み ${targetGames.length}試合）
+            </div>
+            <div class="pdf-reg-summary">
+                <strong>現在の規定条件</strong><br>
+                ・規定打席：${reg.paDetailLabel}<br>
+                ・規定投球回：${reg.ipDetailLabel}
+            </div>
+            <p class="help-text">※規定未到達の選手も含めて一覧を見たい場合は、「規定未到達：含めない」ボタンをタップして切り替えてください。</p>
+            <div class="modal-btns mt-10">
+                <button class="btn-save admin-only" onclick="showRegulationModal()">⚙️ 規定値設定を変更する</button>
+                <button class="btn-edit-mode bg-gray" onclick="closeModal()">閉じる</button>
+            </div>
+        </div>
+    `;
+    document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+// 🌟 打撃・投手成績テーブル横のインフォメーションモーダル
+function showStatsTableInfoModal(type) {
+    const isBatting = (type === 'batting');
+    const title = isBatting ? "打撃成績の見方・並び替え" : "投手成績の見方・並び替え";
+
+    const detailHtml = isBatting
+        ? `
+            <p class="help-section-title text-blue">【打撃指標の補足】</p>
+            <p>・<strong>出塁率：</strong>（安打＋四死球）÷（打数＋四死球＋犠飛）</p>
+            <p>・<strong>OPS：</strong> 出塁率 ＋ 長打率（打者の総合的な攻撃力を示す指標）</p>
+            <p>・<strong>横スクロール：</strong> 表を横に動かしても「氏名」列は左端に固定されます。</p>
+        `
+        : `
+            <p class="help-section-title text-blue">【投手指標の補足】</p>
+            <p>・<strong>防御率：</strong> 草野球の7イニング制（自責点 × 7 ÷ 投球回）で自動計算されます。</p>
+            <p>・試合全体の失点ではなく、投手成績で入力した<strong>自責点</strong>が基準になります。</p>
+            <p>・<strong>横スクロール：</strong> 表を横に動かしても「氏名」列は左端に固定されます。</p>
+        `;
+
+    document.getElementById('modal-title').innerText = title;
+    document.getElementById('modal-body').innerHTML = `
+        <div class="help-content-modal">
+            <p class="help-section-title text-grass">【並び替え（ソート）方法】</p>
+            <p>・表の項目名（${isBatting ? '打率・OPS・本塁打・打点など' : '防御率・投球回・奪三振など'}）をタップすると、その項目の<strong>成績が良い順</strong>に並び替えできます。</p>
+            <p>・同じ項目名をもう一度タップすると、昇順／降順が反転します。</p>
+            <hr class="modal-hr">
+            ${detailHtml}
+            <div class="modal-btns mt-15">
+                <button class="btn-save bg-gray" onclick="closeModal()">閉じる</button>
+            </div>
+        </div>
+    `;
+    document.getElementById('modal-overlay').style.display = 'flex';
 }
 
 function toggleIncludeAssistantStats() {
@@ -2890,38 +2952,41 @@ function renderStatsPage() {
         </div>
     `;
 
-    // 助っ人切り替えボタン（全員操作可能）
+    // 規定未到達・助っ人のトグルボタン（全員操作可能）
+    const unqualifiedToggleBtnHtml = `
+        <button class="btn-unqualified-toggle ${includeUnqualifiedStats ? 'active' : ''}" onclick="toggleIncludeUnqualified()">
+            ${includeUnqualifiedStats ? '規定未到達：含める' : '規定未到達：含めない'}
+        </button>
+    `;
+
     const assistantToggleBtnHtml = `
         <button class="btn-assistant-toggle ${includeAssistantStats ? 'active' : ''}" onclick="toggleIncludeAssistantStats()">
             ${includeAssistantStats ? '👤 助っ人：含める' : '👤 助っ人：含めない'}
         </button>
     `;
 
-    // 規定値バー＆助っ人ボタン＆管理者用規定設定ボタン
-    let regulationBarHtml = "";
+    // 規定値確認ボタン（タップでモーダル表示）＋フィルターボタン行
+    let controlsHtml = "";
     if (reg.hasRegulation) {
-        regulationBarHtml = `
-            <div class="stats-regulation-bar">
-                <div class="stats-reg-header">
-                    <div class="stats-reg-info">
-                        📏 対象${targetGames.length}試合の規定：${reg.paShortLabel} ／ ${reg.ipShortLabel}
-                    </div>
-                    <button class="btn-reg-setting admin-only" onclick="showRegulationModal()">⚙️ 規定値設定</button>
-                </div>
-                <div class="stats-filter-controls">
-                    <label class="stats-reg-toggle-label">
-                        <input type="checkbox" class="stats-filter-checkbox" ${includeUnqualifiedStats ? 'checked' : ''} onchange="toggleIncludeUnqualified(this.checked)">
-                        規定未到達者も含む
-                    </label>
+        controlsHtml = `
+            <div class="stats-controls-wrap">
+                <button class="btn-reg-info-trigger" onclick="showRegulationInfoModal()">
+                    <span>📏 規定値を確認（対象${targetGames.length}試合）</span>
+                    <span class="btn-reg-info-sub">タップで詳細 ▸</span>
+                </button>
+                <div class="stats-toggle-row">
+                    ${unqualifiedToggleBtnHtml}
                     ${assistantToggleBtnHtml}
                 </div>
             </div>
         `;
     } else {
-        regulationBarHtml = `
-            <div class="stats-filter-bar-simple">
-                ${assistantToggleBtnHtml}
-                <button class="btn-reg-setting admin-only" onclick="showRegulationModal()">⚙️ 規定値設定</button>
+        controlsHtml = `
+            <div class="stats-controls-wrap">
+                <div class="stats-toggle-row">
+                    ${assistantToggleBtnHtml}
+                    <button class="btn-reg-setting admin-only" onclick="showRegulationModal()">⚙️ 規定値設定</button>
+                </div>
             </div>
         `;
     }
@@ -2937,7 +3002,7 @@ function renderStatsPage() {
     const baseBatting = includeAssistantStats ? [...bStatsArray] : bStatsArray.filter(s => !s.isAssistant);
     const basePitching = includeAssistantStats ? [...pStatsArray] : pStatsArray.filter(s => !s.isAssistant);
 
-    // 2. 規定未到達者の絞り込み（チェックOFFかつ規定設定ありの場合）
+    // 2. 規定未到達者の絞り込み（OFFかつ規定設定ありの場合）
     let displayBatting = [...baseBatting];
     let displayPitching = [...basePitching];
     if (!includeUnqualifiedStats) {
@@ -3020,7 +3085,6 @@ function renderStatsPage() {
         return `<th class="sortable-th ${activeClass} ${extraClass}" onclick="sortStats('${type}', '${key}')">${label}<span class="sort-indicator">${arrow}</span></th>`;
     };
 
-    // プロ野球サイト標準の列順に整列
     const battingCols = [
         { key: "number", label: "背番" },
         { key: "name", label: "氏名", extraClass: "th-left" },
@@ -3051,15 +3115,20 @@ function renderStatsPage() {
         { key: "er", label: "自責点" }
     ];
 
-    let html = filterHtml + regulationBarHtml + pdfActionHtml + `<h3 class="stats-h3 mt-10">打撃成績</h3>`;
+    let html = filterHtml + controlsHtml + pdfActionHtml;
+    html += `
+        <div class="stats-section-header mt-10">
+            <h3 class="stats-h3">打撃成績</h3>
+            <button type="button" class="btn-stats-info" onclick="showStatsTableInfoModal('batting')" aria-label="打撃成績の見方">i</button>
+        </div>
+    `;
     if (bStatsArray.length === 0) {
         html += `<p class="empty-text">打撃記録がありません。</p>`;
     } else if (baseBatting.length === 0) {
         html += `<p class="empty-text">表示対象の打撃記録がありません（「助っ人：含めない」ボタンを切り替えると助っ人の記録も表示されます）。</p>`;
     } else if (displayBatting.length === 0) {
-        html += `<p class="empty-text">規定打席（${reg.minPa}打席以上）に到達している選手がいません。「規定未到達者も含む」にチェックを入れると全員表示されます。</p>`;
+        html += `<p class="empty-text">規定打席（${reg.minPa}打席以上）に到達している選手がいません。「規定未到達：含めない」ボタンを切り替えると全員表示されます。</p>`;
     } else {
-        html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
         html += `
             <div id="batting-stats-table-container" class="table-container">
                 <table>
@@ -3077,15 +3146,19 @@ function renderStatsPage() {
         `;
     }
 
-    html += `<h3 class="stats-h3 mt-25">投手成績</h3>`;
+    html += `
+        <div class="stats-section-header mt-25">
+            <h3 class="stats-h3">投手成績</h3>
+            <button type="button" class="btn-stats-info" onclick="showStatsTableInfoModal('pitching')" aria-label="投手成績の見方">i</button>
+        </div>
+    `;
     if (pStatsArray.length === 0) {
         html += `<p class="empty-text">投手記録がありません。</p>`;
     } else if (basePitching.length === 0) {
         html += `<p class="empty-text">表示対象の投手記録がありません（「助っ人：含めない」ボタンを切り替えると助っ人の記録も表示されます）。</p>`;
     } else if (displayPitching.length === 0) {
-        html += `<p class="empty-text">規定投球回（${reg.minIp}回以上）に到達している投手がいません。「規定未到達者も含む」にチェックを入れると全員表示されます。</p>`;
+        html += `<p class="empty-text">規定投球回（${reg.minIp}回以上）に到達している投手がいません。「規定未到達：含めない」ボタンを切り替えると全員表示されます。</p>`;
     } else {
-        html += `<p class="stats-sort-hint">※項目名をタップすると成績が良い順に並び替えできます（再タップで逆順）</p>`;
         html += `
             <div id="pitching-stats-table-container" class="table-container">
                 <table>
@@ -3531,7 +3604,8 @@ async function executePdfReport() {
             `;
         }).join('');
 
-        const battingRowsHtml = reportBatting.length > 0 ? reportBatting.map(s => `
+        // 打撃成績1行分のHTML生成
+        const buildBattingRowHtml = s => `
             <tr>
                 <td>${s.number}</td>
                 <td class="print-name-cell">${escapeHTML(s.name)}</td>
@@ -3549,32 +3623,96 @@ async function executePdfReport() {
                 <td>${s.obp}</td>
                 <td>${s.ops}</td>
             </tr>
-        `).join('') : `<tr><td colspan="15">打撃記録がありません。</td></tr>`;
+        `;
 
-        const pitchingTableHtml = reportPitching.length > 0 ? `
-            <table class="print-table pitcher-table">
-                <thead>
-                    <tr>
-                        <th>背番</th><th>氏名</th><th>防御率</th><th>登板</th><th>投球回</th><th>被安打</th><th>奪三振</th><th>四死球</th><th>自責点</th>
-                    </tr>
-                </thead>
+        // 🌟 打撃成績テーブル：規定ありなら「到達者枠」「未到達者枠」に分割
+        let battingTbodyHtml = "";
+        if (reportBatting.length === 0) {
+            battingTbodyHtml = `<tbody><tr><td colspan="15" class="print-group-empty">打撃記録がありません。</td></tr></tbody>`;
+        } else if (reg.paActive && minPa > 0) {
+            const qualifiedBatting = reportBatting.filter(s => s.pa >= minPa);
+            const unqualifiedBatting = reportBatting.filter(s => s.pa < minPa);
+
+            const qualifiedRows = qualifiedBatting.length > 0
+                ? qualifiedBatting.map(buildBattingRowHtml).join('')
+                : `<tr><td colspan="15" class="print-group-empty">該当者なし</td></tr>`;
+
+            battingTbodyHtml += `
                 <tbody>
-                    ${reportPitching.map(s => `
-                        <tr>
-                            <td>${s.number}</td>
-                            <td class="print-name-cell">${escapeHTML(s.name)}</td>
-                            <td><strong>${s.era}</strong></td>
-                            <td>${s.games}</td>
-                            <td>${s.ipDisplay}</td>
-                            <td>${s.hits}</td>
-                            <td>${s.so}</td>
-                            <td>${s.bb}</td>
-                            <td>${s.er}</td>
-                        </tr>
-                    `).join('')}
+                    <tr class="print-group-header"><td colspan="15">■ 規定打席到達（${minPa}打席以上）</td></tr>
+                    ${qualifiedRows}
                 </tbody>
-            </table>
-        ` : `<p class="print-empty-text">投手記録がありません。</p>`;
+            `;
+
+            if (unqualifiedBatting.length > 0) {
+                battingTbodyHtml += `
+                    <tbody>
+                        <tr class="print-group-header unqualified"><td colspan="15">■ 規定打席未到達</td></tr>
+                        ${unqualifiedBatting.map(buildBattingRowHtml).join('')}
+                    </tbody>
+                `;
+            }
+        } else {
+            battingTbodyHtml = `<tbody>${reportBatting.map(buildBattingRowHtml).join('')}</tbody>`;
+        }
+
+        // 投手成績1行分のHTML生成
+        const buildPitchingRowHtml = s => `
+            <tr>
+                <td>${s.number}</td>
+                <td class="print-name-cell">${escapeHTML(s.name)}</td>
+                <td><strong>${s.era}</strong></td>
+                <td>${s.games}</td>
+                <td>${s.ipDisplay}</td>
+                <td>${s.hits}</td>
+                <td>${s.so}</td>
+                <td>${s.bb}</td>
+                <td>${s.er}</td>
+            </tr>
+        `;
+
+        // 🌟 投手成績テーブル：規定ありなら「到達者枠」「未到達者枠」に分割
+        let pitchingTableHtml = `<p class="print-empty-text">投手記録がありません。</p>`;
+        if (reportPitching.length > 0) {
+            let pitchingTbodyHtml = "";
+            if (reg.ipActive && minOuts > 0) {
+                const qualifiedPitching = reportPitching.filter(s => s.outs >= minOuts);
+                const unqualifiedPitching = reportPitching.filter(s => s.outs < minOuts);
+
+                const qualifiedRows = qualifiedPitching.length > 0
+                    ? qualifiedPitching.map(buildPitchingRowHtml).join('')
+                    : `<tr><td colspan="9" class="print-group-empty">該当者なし</td></tr>`;
+
+                pitchingTbodyHtml += `
+                    <tbody>
+                        <tr class="print-group-header"><td colspan="9">■ 規定投球回到達（${reg.minIp}回以上）</td></tr>
+                        ${qualifiedRows}
+                    </tbody>
+                `;
+
+                if (unqualifiedPitching.length > 0) {
+                    pitchingTbodyHtml += `
+                        <tbody>
+                            <tr class="print-group-header unqualified"><td colspan="9">■ 規定投球回未到達</td></tr>
+                            ${unqualifiedPitching.map(buildPitchingRowHtml).join('')}
+                        </tbody>
+                    `;
+                }
+            } else {
+                pitchingTbodyHtml = `<tbody>${reportPitching.map(buildPitchingRowHtml).join('')}</tbody>`;
+            }
+
+            pitchingTableHtml = `
+                <table class="print-table pitcher-table">
+                    <thead>
+                        <tr>
+                            <th>背番</th><th>氏名</th><th>防御率</th><th>登板</th><th>投球回</th><th>被安打</th><th>奪三振</th><th>四死球</th><th>自責点</th>
+                        </tr>
+                    </thead>
+                    ${pitchingTbodyHtml}
+                </table>
+            `;
+        }
 
         printArea.innerHTML = `
             <div class="print-header">
@@ -3600,7 +3738,7 @@ async function executePdfReport() {
                             <th>背番</th><th>氏名</th><th>打率</th><th>試合</th><th>打席</th><th>打数</th><th>安打</th><th>本塁打</th><th>打点</th><th>得点</th><th>盗塁</th><th>四死球</th><th>三振</th><th>出塁率</th><th>OPS</th>
                         </tr>
                     </thead>
-                    <tbody>${battingRowsHtml}</tbody>
+                    ${battingTbodyHtml}
                 </table>
             </div>
 
@@ -3623,6 +3761,7 @@ async function executePdfReport() {
         }
     }
 }
+
 
 /**
  * 🌟 各試合の結果レポート出力（ハイブリッド型・ハイライト欄・PDF / PNG）
